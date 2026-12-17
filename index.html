@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="theme-color" content="#131b3a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="強攻十二篇" />
+  <title>強心法 之 強攻十二篇｜HKDSE 龍門金榜奪星殿</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css?v=9" />
+</head>
+<body>
+  <!-- 過關金箔慶祝畫布 -->
+  <canvas id="confettiCanvas" class="confetti-canvas hidden"></canvas>
+
+  <!-- 頂部玄靛鎏金導覽列（首頁隱藏，進入第二、三層自動顯示） -->
+  <header class="topbar hidden" id="topbar">
+    <div class="topbar-inner">
+      <button type="button" class="brand-btn" id="btnHomeLogo" title="返回首頁">
+        <span class="brand-seal">魁</span>
+        <span class="brand-title-wrap">
+          <span class="brand-title">強心法 之 強攻十二篇</span>
+          <span class="brand-sub">HKDSE 龍門金榜奪星殿・創建者：Y K Cho</span>
+        </span>
+      </button>
+      <div class="topbar-actions" id="topbarActions">
+        <span class="rank-mini-pill hidden" id="userRankPill"></span>
+        <span class="user-pill hidden" id="userBadgePill"></span>
+        <button type="button" class="btn-icon-top hidden" id="btnTopSync" title="從雲端同步最新名單與龍門金榜">☁️</button>
+        <button type="button" class="btn-top-ghost hidden" id="btnNavBack">← 返回</button>
+        <button type="button" class="btn-top-ghost hidden" id="btnNavHome">切換身份</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容掛載區 -->
+  <main class="app-shell" id="appRoot" aria-live="polite"></main>
+
+  <!-- 全域提示訊息（Toast） -->
+  <div class="toast-container" id="toastContainer" aria-live="assertive"></div>
+
+  <!-- 彈出視窗（Modal） -->
+  <div class="modal-backdrop hidden" id="modalBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" id="modalCard">
+      <div class="modal-header">
+        <h3 id="modalTitle">提示</h3>
+        <button type="button" class="modal-close" id="modalCloseBtn" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- 載入順序：設定 -> 老師印記 -> 榮譽狀引擎 -> 儲存層 -> 批改引擎 -> 篇章題庫 -> 主程式 -->
+  <script defer src="js/config.js?v=9"></script>
+  <script defer src="js/teacher_seal.js?v=9"></script>
+  <script defer src="js/honors.js?v=9"></script>
+  <script defer src="js/storage.js?v=9"></script>
+  <script defer src="js/grader.js?v=9"></script>
+  <script defer src="js/data-yueyang.js?v=9"></script>
+  <script defer src="js/data-lunyu.js?v=9"></script>
+  <script defer src="js/data-lianpo.js?v=9"></script>
+  <script defer src="js/app.js?v=9"></script>
+</body>
+</html>
