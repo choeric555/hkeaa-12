@@ -399,6 +399,23 @@
       saveDb(db);
     },
 
+    getCertHideClassNo(key) {
+      if (!key) return true;
+      const db = getDb();
+      if (db.prefs && db.prefs.certHideClassNo && typeof db.prefs.certHideClassNo[key] === 'boolean') {
+        return db.prefs.certHideClassNo[key];
+      }
+      return true; // 預設隱藏學號，保障社交平台私隱
+    },
+
+    setCertHideClassNo(key, hide) {
+      if (!key) return;
+      const db = getDb();
+      db.prefs.certHideClassNo = db.prefs.certHideClassNo || {};
+      db.prefs.certHideClassNo[key] = Boolean(hide);
+      saveDb(db);
+    },
+
     getMistakes(user) {
       const key = this.getUserBucketKey(user);
       const db = getDb();

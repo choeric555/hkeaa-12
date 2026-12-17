@@ -844,19 +844,61 @@
     });
 
     // ---- 榮譽狀＆專屬徽章殿堂事件 ----
+    const nickKey = myKey || 'guest';
     const nickInput = document.getElementById('certNickInput');
-    if (nickInput && myKey) {
-      nickInput.onchange = () => {
-        QXF.Storage.setCertNickname(myKey, nickInput.value);
-        toast('✨ 已儲存專屬分享署名！');
+    const saveNickBtn = document.getElementById('btnSaveCertNick');
+    const hideClassNoChk = document.getElementById('chkHideClassNo');
+
+    const persistCertNick = (showFeedback) => {
+      if (!nickInput) return;
+      const val = nickInput.value.trim().slice(0, 20);
+      nickInput.value = val;
+      QXF.Storage.setCertNickname(nickKey, val);
+      if (hideClassNoChk && !isGuest) {
+        QXF.Storage.setCertHideClassNo(nickKey, hideClassNoChk.checked);
+      }
+      if (showFeedback) {
+        if (val) {
+          toast(`🔒 已儲存 IG 分享名稱「${val}」，預覽及下載榮譽狀／徽章卡時將顯示此名稱！`);
+        } else {
+          toast(isGuest ? '✨ 已重設為預設示範名稱（4T 示範同學）！' : '✨ 已重設為預設顯示真名！');
+        }
+      }
+    };
+
+    if (saveNickBtn) {
+      saveNickBtn.onclick = () => persistCertNick(true);
+    }
+    if (nickInput) {
+      nickInput.onkeydown = (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          persistCertNick(true);
+        }
+      };
+    }
+    if (hideClassNoChk && !isGuest) {
+      hideClassNoChk.onchange = () => {
+        QXF.Storage.setCertHideClassNo(nickKey, hideClassNoChk.checked);
+        toast(hideClassNoChk.checked ? '🙈 下載圖片將隱藏學號，保障私隱！' : '🪪 下載圖片將顯示完整班別及學號。');
       };
     }
 
     const getShareDisplayName = () => {
       const inp = document.getElementById('certNickInput');
-      const v = inp ? inp.value.trim() : (myKey ? QXF.Storage.getCertNickname(myKey) : '');
+      const v = inp ? inp.value.trim() : QXF.Storage.getCertNickname(nickKey);
       if (v) return v;
-      return isGuest ? '奪星挑戰者' : (user.fullName || '奪星挑戰者');
+      return isGuest ? '4T 示範同學' : (user.fullName || '奪星挑戰者');
+    };
+
+    const getShareClassLabel = () => {
+      if (isGuest) return '2026-2027 4T 班（預覽樣本）';
+      const chk = document.getElementById('chkHideClassNo');
+      const hideNo = chk ? chk.checked : QXF.Storage.getCertHideClassNo(nickKey);
+      if (hideNo || !user.classNo) {
+        return `${user.year} ${user.className} 班`;
+      }
+      return `${user.year} ${user.className} 班（${user.classNo}號）`;
     };
 
     root.querySelectorAll('.btn-open-cert').forEach((btn) => {
@@ -866,7 +908,7 @@
         if (!cert) return;
         const canDownload = !isGuest && cert.unlocked;
         const displayName = getShareDisplayName();
-        const classLabel = isGuest ? '2026-2027 4T 班（預覽樣本）' : `${user.year} ${user.className} 班（${user.classNo}號）`;
+        const classLabel = getShareClassLabel();
         openModal(
           `${cert.icon} ${canDownload ? '專屬榮譽狀' : '預覽設計'}：${cert.title}（9:16）`,
           `
@@ -920,7 +962,7 @@
         if (!badge) return;
         const canDownload = !isGuest && badge.unlocked;
         const displayName = getShareDisplayName();
-        const classLabel = isGuest ? '2026-2027 4T 班（預覽樣本）' : `${user.year} ${user.className} 班`;
+        const classLabel = getShareClassLabel();
         openModal(
           `${badge.icon} ${canDownload ? '專屬個人榮譽徽章卡' : '徽章設計預覽'}：【${badge.name}】`,
           `
@@ -990,7 +1032,9 @@
   }
 
   function renderHonorsHallHtml(user, myKey, honorsData, equippedBadgeId, isGuest) {
-    const savedNick = myKey ? QXF.Storage.getCertNickname(myKey) : '';
+    const nickKey = myKey || 'guest';
+    const savedNick = QXF.Storage.getCertNickname(nickKey);
+    const hideClassNo = isGuest ? true : QXF.Storage.getCertHideClassNo(nickKey);
     const certs = honorsData.certificates || [];
     const badges = honorsData.badges || [];
     const sealUrl = global.TEACHER_SEAL_DATA_URL || '';
@@ -1007,16 +1051,34 @@
           <div>
             <div style="font-size:1.18rem;font-weight:900;color:#f5c842;font-family:var(--font-serif);">📜 榮譽狀＆專屬個人榮譽徽章殿堂</div>
             <div style="font-size:0.84rem;color:#cbd5e1;margin-top:3px;">
-              每張榮譽狀與 1:1 個人徽章卡均附 Y K Cho 老師手繪「欣賞你 WELL DONE」認證印記；${isGuest ? '訪客亦可即時點擊「👁️ 預覽設計」欣賞全套樣式！' : '隨時可預覽全部設計，解鎖後即可高清下載或分享至 IG Story！'}
+              每張榮譽狀與 1:1 個人徽章卡均附 Y K Cho 老師手繪「欣賞你 WELL DONE」認證印記；${isGuest ? '訪客亦可即時點擊「👁️ 預覽設計」欣賞全套樣式並試改分享名稱！' : '隨時可預覽全部設計，解鎖後即可高清下載或分享至 IG Story！'}
             </div>
           </div>
         </div>
+      </div>
+
+      <div class="privacy-nick-card mb-3">
+        <label for="certNickInput" class="privacy-nick-title">
+          🔒 <strong>IG 分享名稱設定（保障私隱）</strong>：可自由輸入暱稱、英文名或「班別＋姓氏」，下載圖片時將顯示此名稱。
+        </label>
+        <div class="privacy-nick-row">
+          <input
+            id="certNickInput"
+            class="input privacy-nick-input"
+            maxlength="20"
+            placeholder="${isGuest ? '4T 示範同學（可自由輸入暱稱試看）' : '留空顯示真名，或輸入暱稱、英文名、班別＋姓氏'}"
+            value="${escapeHtml(savedNick)}"
+          />
+          <button type="button" class="btn-save-nick" id="btnSaveCertNick">儲存名稱</button>
+        </div>
         ${!isGuest ? `
-          <div style="min-width:210px;">
-            <label for="certNickInput" style="display:block;font-size:0.78rem;color:#fde68a;font-weight:700;margin-bottom:4px;">✍️ 榮譽狀自訂署名（選填，留空用真名）</label>
-            <input id="certNickInput" class="input" style="padding:7px 10px;font-size:0.86rem;" maxlength="20" placeholder="例如：${escapeHtml(user.fullName)} 或 強心俠" value="${escapeHtml(savedNick)}" />
-          </div>
-        ` : ''}
+          <label class="privacy-hide-no-label">
+            <input type="checkbox" id="chkHideClassNo" ${hideClassNo ? 'checked' : ''} />
+            <span>🙈 圖片隱藏學號（只顯示「${escapeHtml(user.year)} ${escapeHtml(user.className)} 班」，不顯示「${escapeHtml(user.classNo)}號」，進一步保障私隱）</span>
+          </label>
+        ` : `
+          <div class="privacy-nick-note">💡 訪客模式亦可輸入任意名稱並按「儲存名稱」，立即於下方榮譽狀與徽章設計預覽中查看效果！</div>
+        `}
       </div>
 
       <div class="card mb-3">
