@@ -12,7 +12,8 @@
       '4H', '4M', '4S', '4T', '5H', '5M', '5S', '5T', '6H', '6M', '6S', '6T',
       'WSC4A', 'WSC4B', 'WSC4C', 'WSC4D',
       'WSC5A', 'WSC5B', 'WSC5C', 'WSC5D',
-      'WSC6A', 'WSC6B', 'WSC6C', 'WSC6D'
+      'WSC6A', 'WSC6B', 'WSC6C', 'WSC6D',
+      'QOS6C'
     ],
     PASSAGES: [
       {

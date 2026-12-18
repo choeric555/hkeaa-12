@@ -315,7 +315,7 @@
       <div class="card" style="max-width:600px;margin:10px auto 0;">
         <span class="badge badge-jade mb-1">🎓 學生身份核實（第二層）</span>
         <h2 class="text-serif" style="margin:6px 0 4px;color:var(--indigo-900);">同學你好！請登入奪星殿堂</h2>
-        <p class="text-muted" style="margin-top:0;">點選就讀年份、班別並輸入學號（班號），核對中文姓名後輸入專屬數字密碼即可登榜作戰（系統自動識別本校 5 位數／WSC 6 位數密碼）。</p>
+        <p class="text-muted" style="margin-top:0;">點選就讀年份、班別並輸入學號（班號），核對中文姓名後輸入專屬數字密碼即可登榜作戰（系統自動識別本校 5 位／WSC 6 位／QOS 4 位數字密碼）。</p>
 
         <div class="tabs" style="margin-top:14px;">
           <button type="button" class="tab-btn active" id="tabLoginClass">以年份・班別・學號登入</button>
@@ -367,14 +367,14 @@
         <div id="paneLoginEmail" class="hidden">
           <div class="form-group">
             <label class="form-label" for="stuEmailInput">學生學校電郵</label>
-            <input class="input" id="stuEmailInput" type="email" placeholder="例如：s202312345@hm…… 或 s231234@wsc......." />
+            <input class="input" id="stuEmailInput" type="email" placeholder="例如：s202312345@hm…… / s231234@wsc....... / s20211234@qos......." />
           </div>
           <div class="form-group">
-            <label class="form-label" id="stuEmailPinLabel" for="stuEmailPinInput">專屬數字密碼（本校 5 位／WSC 6 位）</label>
+            <label class="form-label" id="stuEmailPinLabel" for="stuEmailPinInput">專屬數字密碼（本校 5 位／WSC 6 位／QOS 4 位）</label>
             <div style="display:grid;grid-template-columns:minmax(140px,190px) 1fr;gap:10px;align-items:center;">
               <input class="input" id="stuEmailPinInput" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="輸入數字密碼" style="letter-spacing:0.2em;font-weight:800;text-align:center;" />
               <div id="stuEmailPinHint" style="font-size:0.84rem;color:var(--ink-secondary);background:#fffbeb;border:1.5px solid #fcd34d;border-radius:10px;padding:8px 10px;line-height:1.45;">
-                💡 <strong>密碼提示：</strong>本校同學為入學年份後 <strong>5 位數字</strong>（如 <code>12345</code>）；<strong>WSC 同學</strong>為電郵 <code>@</code> 前全部 <strong>6 位數字</strong>（如 <code>s231234@wsc.......</code> → <strong>231234</strong>）。
+                💡 <strong>密碼提示：</strong>本校同學為入學年份後 <strong>5 位數字</strong>（如 <code>12345</code>）；<strong>WSC 同學</strong>為 <code>@</code> 前全部 <strong>6 位數字</strong>（如 <code>s231234@wsc.......</code> → <strong>231234</strong>）；<strong>QOS 同學</strong>為入學年份後 <strong>4 位數字</strong>（如 <code>s20211234@qos.......</code> → <strong>1234</strong>）。
               </div>
             </div>
           </div>
@@ -411,14 +411,26 @@
     let currentPinMaxLen = 5;
 
     function applyPinUiForStudent(studentOrClass) {
-      const isWsc = QXF.Storage.isWscStudent(studentOrClass);
-      currentPinMaxLen = isWsc ? 6 : 5;
-      pinInput.maxLength = currentPinMaxLen;
-      pinInput.placeholder = isWsc ? '6 位數字密碼' : '5 位數字密碼';
-      pinLabel.textContent = isWsc ? '請輸入 6 位數字密碼（WSC 學生）*' : '請輸入 5 位數字密碼 *';
-      pinHint.innerHTML = isWsc
-        ? '💡 <strong>WSC 學生密碼提示：</strong>為學校電郵 <code>@</code> 前的<strong>全部 6 位數字</strong>（例如：<code>s231234@wsc.......</code>，密碼即為 <strong>231234</strong>）。'
-        : '💡 <strong>密碼提示：</strong>為學校電郵中「入學年份」後的 <strong>5 位數字</strong>（例如：<code>s202312345@hm……</code>，密碼即為 <strong>12345</strong>）。';
+      const scheme = QXF.Storage.getStudentPinScheme(studentOrClass);
+      if (scheme === 'wsc') {
+        currentPinMaxLen = 6;
+        pinInput.maxLength = 6;
+        pinInput.placeholder = '6 位數字密碼';
+        pinLabel.textContent = '請輸入 6 位數字密碼（WSC 學生）*';
+        pinHint.innerHTML = '💡 <strong>WSC 學生密碼提示：</strong>為學校電郵 <code>@</code> 前的<strong>全部 6 位數字</strong>（例如：<code>s231234@wsc.......</code>，密碼即為 <strong>231234</strong>）。';
+      } else if (scheme === 'qos') {
+        currentPinMaxLen = 4;
+        pinInput.maxLength = 4;
+        pinInput.placeholder = '4 位數字密碼';
+        pinLabel.textContent = '請輸入 4 位數字密碼（QOS 學生）*';
+        pinHint.innerHTML = '💡 <strong>QOS 學生密碼提示：</strong>為學校電郵中「入學年份」後的 <strong>4 位數字</strong>（例如：<code>s20211234@qos.......</code>，密碼即為 <strong>1234</strong>）。';
+      } else {
+        currentPinMaxLen = 5;
+        pinInput.maxLength = 5;
+        pinInput.placeholder = '5 位數字密碼';
+        pinLabel.textContent = '請輸入 5 位數字密碼 *';
+        pinHint.innerHTML = '💡 <strong>密碼提示：</strong>為學校電郵中「入學年份」後的 <strong>5 位數字</strong>（例如：<code>s202312345@hm……</code>，密碼即為 <strong>12345</strong>）。';
+      }
       pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, currentPinMaxLen);
     }
 
@@ -493,20 +505,29 @@
       if (!val) {
         emailPinMaxLen = 6;
         emailPinInp.maxLength = 6;
-        emailPinLbl.textContent = '專屬數字密碼（本校 5 位／WSC 6 位）';
-        emailPinHint.innerHTML = '💡 <strong>密碼提示：</strong>本校同學為入學年份後 <strong>5 位數字</strong>（如 <code>12345</code>）；<strong>WSC 同學</strong>為電郵 <code>@</code> 前全部 <strong>6 位數字</strong>（如 <code>s231234@wsc.......</code> → <strong>231234</strong>）。';
-      } else if (QXF.Storage.isWscStudent('', val)) {
-        emailPinMaxLen = 6;
-        emailPinInp.maxLength = 6;
-        emailPinInp.placeholder = '6 位數字密碼';
-        emailPinLbl.textContent = '請輸入 6 位數字密碼（WSC 學生）';
-        emailPinHint.innerHTML = '💡 <strong>WSC 學生密碼提示：</strong>請輸入電郵 <code>@</code> 前的<strong>全部 6 位數字</strong>（例如 <code>s231234@wsc.......</code> → <strong>231234</strong>）。';
+        emailPinLbl.textContent = '專屬數字密碼（本校 5 位／WSC 6 位／QOS 4 位）';
+        emailPinHint.innerHTML = '💡 <strong>密碼提示：</strong>本校同學為入學年份後 <strong>5 位數字</strong>（如 <code>12345</code>）；<strong>WSC 同學</strong>為 <code>@</code> 前全部 <strong>6 位數字</strong>（如 <code>s231234@wsc.......</code> → <strong>231234</strong>）；<strong>QOS 同學</strong>為入學年份後 <strong>4 位數字</strong>（如 <code>s20211234@qos.......</code> → <strong>1234</strong>）。';
       } else {
-        emailPinMaxLen = 5;
-        emailPinInp.maxLength = 5;
-        emailPinInp.placeholder = '5 位數字密碼';
-        emailPinLbl.textContent = '請輸入 5 位數字密碼';
-        emailPinHint.innerHTML = '💡 <strong>密碼提示：</strong>電郵中「入學年份」後的 <strong>5 位數字</strong>（如 <code>s202312345@hm……</code> → <strong>12345</strong>）。';
+        const scheme = QXF.Storage.getStudentPinScheme('', val);
+        if (scheme === 'wsc') {
+          emailPinMaxLen = 6;
+          emailPinInp.maxLength = 6;
+          emailPinInp.placeholder = '6 位數字密碼';
+          emailPinLbl.textContent = '請輸入 6 位數字密碼（WSC 學生）';
+          emailPinHint.innerHTML = '💡 <strong>WSC 學生密碼提示：</strong>請輸入電郵 <code>@</code> 前的<strong>全部 6 位數字</strong>（例如 <code>s231234@wsc.......</code> → <strong>231234</strong>）。';
+        } else if (scheme === 'qos') {
+          emailPinMaxLen = 4;
+          emailPinInp.maxLength = 4;
+          emailPinInp.placeholder = '4 位數字密碼';
+          emailPinLbl.textContent = '請輸入 4 位數字密碼（QOS 學生）';
+          emailPinHint.innerHTML = '💡 <strong>QOS 學生密碼提示：</strong>請輸入電郵中「入學年份」後的 <strong>4 位數字</strong>（例如 <code>s20211234@qos.......</code> → <strong>1234</strong>）。';
+        } else {
+          emailPinMaxLen = 5;
+          emailPinInp.maxLength = 5;
+          emailPinInp.placeholder = '5 位數字密碼';
+          emailPinLbl.textContent = '請輸入 5 位數字密碼';
+          emailPinHint.innerHTML = '💡 <strong>密碼提示：</strong>電郵中「入學年份」後的 <strong>5 位數字</strong>（如 <code>s202312345@hm……</code> → <strong>12345</strong>）。';
+        }
       }
       emailPinInp.value = emailPinInp.value.replace(/\D/g, '').slice(0, emailPinMaxLen);
     };

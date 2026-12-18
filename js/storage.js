@@ -141,22 +141,48 @@
       }
       const clsStr = normalizeStr(studentOrClass).toUpperCase();
       const emStr = normalizeStr(maybeEmail || studentOrClass).toLowerCase();
-      return clsStr.startsWith('WSC') || emStr.endsWith('@wscss.edu.hk') || /^s\d{6}(@|$)/i.test(emStr);
+      return clsStr.startsWith('WSC') || emStr.endsWith('@wscss.edu.hk') || /^s?\d{6}(@|$)/i.test(emStr);
     },
 
-    // 智能雙軌密碼擷取：
+    // 判斷是否為友人學校（QOS）學生（S + 4位入學年份 + 4位編號，共8位數字）
+    isQosStudent(studentOrClass, maybeEmail) {
+      if (typeof studentOrClass === 'object' && studentOrClass) {
+        const cls = normalizeStr(studentOrClass.className).toUpperCase();
+        const em = normalizeStr(studentOrClass.email).toLowerCase();
+        return cls.startsWith('QOS') || em.endsWith('@qos.edu.hk') || /^s?\d{8}@/i.test(em);
+      }
+      const clsStr = normalizeStr(studentOrClass).toUpperCase();
+      const emStr = normalizeStr(maybeEmail || studentOrClass).toLowerCase();
+      return clsStr.startsWith('QOS') || emStr.endsWith('@qos.edu.hk') || /^s?\d{8}(@|$)/i.test(emStr);
+    },
+
+    // 統一判斷所屬密碼規則：'wsc'（6位）| 'qos'（4位）| 'default'（本校5位）
+    getStudentPinScheme(studentOrClass, maybeEmail) {
+      if (this.isWscStudent(studentOrClass, maybeEmail)) return 'wsc';
+      if (this.isQosStudent(studentOrClass, maybeEmail)) return 'qos';
+      return 'default';
+    },
+
+    // 智能多校密碼擷取：
     // - WSC 學生（如 s231234@wsc.......）：取 @ 前全部 6 位數字 -> 231234
+    // - QOS 學生（如 s20211234@qos.......）：取 4 位入學年份後的 4 位數字 -> 1234
     // - 本校學生（如 s202312345@hm……）：取 4 位入學年份後的 5 位數字 -> 12345
     extractStudentPin(email, className) {
       const em = normalizeStr(email);
       const localPart = em.split('@')[0] || '';
-      const isWsc = this.isWscStudent(className || '', em);
-      if (isWsc) {
+      const scheme = this.getStudentPinScheme(className || '', em);
+      if (scheme === 'wsc') {
         const m6 = localPart.match(/(\d{6})$/);
         return m6 ? m6[1] : null;
       }
-      const match = localPart.match(/\d{4}(\d{5})/);
-      if (match) return match[1];
+      if (scheme === 'qos') {
+        const m4 = localPart.match(/\d{4}(\d{4})$/);
+        return m4 ? m4[1] : null;
+      }
+      const m5 = localPart.match(/\d{4}(\d{5})/);
+      if (m5) return m5[1];
+      const fallback4 = localPart.match(/\d{4}(\d{4})$/);
+      if (fallback4) return fallback4[1];
       const fallback6 = localPart.match(/(\d{6})$/);
       return fallback6 ? fallback6[1] : null;
     },
@@ -164,10 +190,14 @@
     verifyStudentPin(student, pinInput) {
       if (!student) return { ok: false, error: '找不到學生資料。' };
       const entered = normalizeStr(pinInput);
-      const isWsc = this.isWscStudent(student);
-      if (isWsc) {
+      const scheme = this.getStudentPinScheme(student);
+      if (scheme === 'wsc') {
         if (!/^\d{6}$/.test(entered)) {
           return { ok: false, error: '請輸入 6 位數字密碼（WSC 學校電郵 @ 前的全部 6 位數字，例如 231234）。' };
+        }
+      } else if (scheme === 'qos') {
+        if (!/^\d{4}$/.test(entered)) {
+          return { ok: false, error: '請輸入 4 位數字密碼（QOS 學校電郵中入學年份後的 4 位數字，例如 1234）。' };
         }
       } else {
         if (!/^\d{5}$/.test(entered)) {
@@ -178,17 +208,21 @@
       if (!expected) {
         return {
           ok: false,
-          error: isWsc
+          error: scheme === 'wsc'
             ? '此 WSC 學生電郵格式未包含 6 位數字編號，請通知老師於管理後台核對電郵。'
-            : '此學生電郵格式未包含「入學年份＋5位數字」，請通知老師在管理後台更新電郵。'
+            : scheme === 'qos'
+              ? '此 QOS 學生電郵格式未包含「入學年份＋4位數字」，請通知老師於管理後台核對電郵。'
+              : '此學生電郵格式未包含「入學年份＋5位數字」，請通知老師在管理後台更新電郵。'
         };
       }
       if (entered !== expected) {
         return {
           ok: false,
-          error: isWsc
+          error: scheme === 'wsc'
             ? '密碼不正確！WSC 同學請輸入學校電郵 @ 前的全部 6 位數字（例如 s231234@wsc....... → 231234）。'
-            : '密碼不正確！請檢查你學校電郵中「入學年份」後的 5 位數字。'
+            : scheme === 'qos'
+              ? '密碼不正確！QOS 同學請輸入學校電郵中「入學年份」後的 4 位數字（例如 s20211234@qos....... → 1234）。'
+              : '密碼不正確！請檢查你學校電郵中「入學年份」後的 5 位數字。'
         };
       }
       return { ok: true };
@@ -267,7 +301,7 @@
         if (cols.length >= 4 && /^(\d{4}|\d{2}-\d{2})/.test(cols[0])) {
           [year, className, classNo, fullName, email = ''] = cols;
           year = normalizeYear(year);
-        } else if (cols.length >= 3 && /^[1-6][A-Za-z]$/.test(cols[0])) {
+        } else if (cols.length >= 3 && /^(?:[A-Za-z]{2,5})?[1-6][A-Za-z]$/.test(cols[0])) {
           [className, classNo, fullName, email = ''] = cols;
         } else if (cols.length === 2) {
           if (cols[0].includes('@')) {
