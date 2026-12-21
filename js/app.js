@@ -1,0 +1,3514 @@
+(function (global) {
+  'use strict';
+
+  const QXF = (global.QXF = global.QXF || {});
+
+  const MODE_META = [
+    { id: 'vocab-mc', group: '一、詞解', title: '詞解（選擇模式）', desc: '四選一精選字詞語譯，快手搶分兼連勝火焰加乘。', icon: '🎯' },
+    { id: 'vocab-fill', group: '一、詞解', title: '詞解（填充模式）', desc: '輸入重點文言字詞語譯，附拆題步驟提示與即時批改。', icon: '✍️' },
+    { id: 'vocab-match', group: '一、詞解', title: '詞義配對遊戲', desc: '限時左右配對文言詞句與語譯，零失誤奪「詞海無雙」勳章。', icon: '🧩' },
+    { id: 'trans-mc', group: '二、句譯', title: '句譯（選擇模式）', desc: '辨別關鍵字詞陷阱，選出最貼切通順的白話語譯。', icon: '🔍' },
+    { id: 'trans-fill', group: '二、句譯', title: '句譯（填充模式）', desc: '模擬 DSE 關鍵字扣分制，逐點批改句子語譯。', icon: '📝' },
+    { id: 'analysis-mc', group: '三、內容分析或整理', title: '內容分析（選擇模式）', desc: '涵蓋 DSE 三項判斷（正確/錯誤/無從判斷）、複選及修辭題。', icon: '⚖️' },
+    { id: 'analysis-fill', group: '三、內容分析或整理', title: '內容分析（填充模式）', desc: '原文摘錄（錯漏增字扣分）及核心寫作手法填充。', icon: '📖' },
+    { id: 'analysis-table', group: '三、內容分析或整理', title: '內容整理（填表模式）', desc: 'DSE 必考對比表格題，逐格作答並逐格批改。', icon: '📊' },
+    { id: 'short-answer', group: '三、內容分析或整理', title: '內容分析（短答模式）', desc: '2–4 分問答題，附拆題提示與得分重點核對。', icon: '💡' },
+    { id: 'long-answer', group: '三、內容分析或整理', title: '評鑒創意（長答模式）', desc: '4–6 分跨篇比較與創意題，上品可解鎖「評鑒大師」勳章。', icon: '🏆' },
+    { id: 'comprehensive', group: '四、實戰挑戰', title: '本篇綜合小測驗', desc: '混合詞解、句譯、三項判斷、摘錄與短答，計時登榜！', icon: '🔥' }
+  ];
+
+  const state = {
+    view: 'home',
+    historyStack: [],
+    user: null,
+    selectedPassageId: null,
+    hubTab: 'lessons', // lessons | leaderboard | badges | history
+    lbScope: 'all', // all | class | exam | blitz | yueyang | lunyu
+    quiz: null,
+    blitz: null,
+    studyTab: 'text', // text | flashcards | glossary | diagram
+    flippedCards: new Set(),
+    adminTab: 'analytics',
+    teacherTab: 'records',
+    filters: {
+      className: 'ALL',
+      studentId: 'ALL',
+      passageId: 'ALL'
+    }
+  };
+
+  let timerInterval = null;
+  let blitzLockTimeout = null;
+  let lookupDebounceTimer = null;
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatDuration(sec) {
+    const s = Math.max(0, Number(sec || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+
+  function toast(msg) {
+    const container = document.getElementById('toastContainer');
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    container.appendChild(el);
+    setTimeout(() => el.remove(), 3200);
+  }
+
+  function openModal(title, bodyHtml) {
+    document.getElementById('modalTitle').textContent = title;
+    document.getElementById('modalBody').innerHTML = bodyHtml;
+    document.getElementById('modalBackdrop').classList.remove('hidden');
+  }
+
+  function closeModal() {
+    document.getElementById('modalBackdrop').classList.add('hidden');
+  }
+
+  // ---- 過關金箔彩帶慶祝動畫 ----
+  function launchConfetti() {
+    const canvas = document.getElementById('confettiCanvas');
+    if (!canvas) return;
+    canvas.classList.remove('hidden');
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const colors = ['#f5c842', '#d97706', '#4338ca', '#10b981', '#e11d48', '#fde68a'];
+    const particles = Array.from({ length: 95 }, () => ({
+      x: Math.random() * canvas.width,
+      y: -20 - Math.random() * 140,
+      w: 7 + Math.random() * 6,
+      h: 4 + Math.random() * 5,
+      vx: (Math.random() - 0.5) * 4.2,
+      vy: 3.2 + Math.random() * 4.2,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.22,
+      color: colors[Math.floor(Math.random() * colors.length)]
+    }));
+    let frames = 0;
+    function tick() {
+      frames += 1;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      particles.forEach((p) => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vrot;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      });
+      if (frames < 115) {
+        requestAnimationFrame(tick);
+      } else {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        canvas.classList.add('hidden');
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function stopTimers() {
+    if (timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+    if (blitzLockTimeout) {
+      clearTimeout(blitzLockTimeout);
+      blitzLockTimeout = null;
+    }
+  }
+
+  function navigate(view, pushHistory = true) {
+    stopTimers();
+    if (pushHistory && state.view && state.view !== view) {
+      state.historyStack.push(state.view);
+    }
+    state.view = view;
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function goBack() {
+    stopTimers();
+    const prev = state.historyStack.pop();
+    if (prev) {
+      state.view = prev;
+      render();
+    } else {
+      navigate('home', false);
+    }
+  }
+
+  function updateTopbar() {
+    const topbar = document.getElementById('topbar');
+    const backBtn = document.getElementById('btnNavBack');
+    const homeBtn = document.getElementById('btnNavHome');
+    const rankPill = document.getElementById('userRankPill');
+    const userPill = document.getElementById('userBadgePill');
+    const syncBtn = document.getElementById('btnTopSync');
+
+    if (state.view === 'home') {
+      topbar.classList.add('hidden');
+      return;
+    }
+    topbar.classList.remove('hidden');
+    backBtn.classList.remove('hidden');
+    homeBtn.classList.remove('hidden');
+
+    if (QXF.Storage.getSettings().syncEndpoint) {
+      syncBtn.classList.remove('hidden');
+    } else {
+      syncBtn.classList.add('hidden');
+    }
+
+    if (state.user) {
+      userPill.classList.remove('hidden');
+      if (state.user.role === 'student') {
+        const myKey = QXF.Storage.getStudentKey(state.user);
+        const eqId = QXF.Storage.getEquippedBadgeId(myKey);
+        const eqBadge = eqId && QXF.Honors ? QXF.Honors.getBadgeById(eqId) : null;
+        const eqTag = eqBadge ? `【${eqBadge.icon}${eqBadge.name}】` : '';
+        userPill.textContent = `🎓 ${state.user.className}(${state.user.classNo}) ${state.user.fullName}${eqTag}`;
+        const recs = QXF.Storage.getStudentRecords(state.user);
+        const xp = recs.reduce((s, r) => s + Number(r.pointsEarned || 0), 0);
+        const rankInfo = QXF.Storage.getRankInfo(xp);
+        rankPill.textContent = `${rankInfo.current.icon} ${rankInfo.current.title}`;
+        rankPill.classList.remove('hidden');
+      } else if (state.user.role === 'guest') {
+        userPill.textContent = '🧭 訪客';
+        rankPill.classList.add('hidden');
+      } else if (state.user.role === 'admin') {
+        userPill.textContent = '👑 超級管理員 Y K Cho';
+        rankPill.classList.add('hidden');
+      } else if (state.user.role === 'teacher') {
+        userPill.textContent = `👩‍🏫 ${state.user.name || '一般老師'}`;
+        rankPill.classList.add('hidden');
+      }
+    } else {
+      userPill.classList.add('hidden');
+      rankPill.classList.add('hidden');
+    }
+  }
+
+  function startQuizTimer() {
+    stopTimers();
+    timerInterval = setInterval(() => {
+      if (!state.quiz || state.quiz.finished) return;
+      state.quiz.elapsedSec = Math.floor((Date.now() - state.quiz.startedAt) / 1000);
+      const el = document.getElementById('quizTimerDisplay');
+      if (el) el.textContent = `⏱ ${formatDuration(state.quiz.elapsedSec)}`;
+    }, 1000);
+  }
+
+  function getPassageQuestionCount(passageId) {
+    const p = QXF.DATA[passageId];
+    if (!p || !p.questions) return 0;
+    return Object.values(p.questions).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
+  }
+
+  // =========================================================================
+  // 主渲染路由
+  // =========================================================================
+  function render() {
+    updateTopbar();
+    const root = document.getElementById('appRoot');
+    switch (state.view) {
+      case 'home': renderHome(root); break;
+      case 'student-login': renderStudentLogin(root); break;
+      case 'teacher-role': renderTeacherRole(root); break;
+      case 'passage-select': renderStudentHub(root); break;
+      case 'passage-hub': renderPassageHub(root); break;
+      case 'study-tool': renderStudyTool(root); break;
+      case 'quiz': renderQuiz(root); break;
+      case 'blitz': renderBlitz(root); break;
+      case 'quiz-summary': renderQuizSummary(root); break;
+      case 'general-teacher': renderGeneralTeacher(root); break;
+      case 'super-admin': renderSuperAdmin(root); break;
+      default: renderHome(root);
+    }
+  }
+
+  // =========================================================================
+  // 第一層：玄靛鎏金首頁殿堂
+  // =========================================================================
+  function renderHome(root) {
+    root.innerHTML = `
+      <div class="home-wrap">
+        <section class="home-hero">
+          <div class="crest-large">魁</div>
+          <div class="home-kicker">⚔️ HKDSE 中國語文科卷一甲部 ・ 龍門金榜奪星殿</div>
+          <h1 class="home-title">強心法 <span class="accent">之</span> 強攻十二篇</h1>
+          <p class="home-creator">創建者：Y K Cho</p>
+
+          <div class="home-pill-row">
+            <span class="home-pill">🏯 《岳陽樓記》</span>
+            <span class="home-pill">📜 《論仁、論孝、論君子》</span>
+            <span class="home-pill">🛡️ 《廉頗藺相如列傳》</span>
+            <span class="home-pill">⚡ 60 秒極速強攻賽</span>
+            <span class="home-pill">📜 6 款個人榮譽狀</span>
+            <span class="home-pill">🏅 ${(QXF.Honors ? QXF.Honors.BADGES : QXF.CONFIG.BADGES).length} 枚專屬徽章</span>
+          </div>
+
+          <div class="home-intro">
+            <p>🎯 <strong>設計宗旨：</strong>專為香港高中同學打造的跨平台遊戲化溫習殿堂！模擬 2018–2026 年考評局擬題模式，結合<strong>詞解、句譯、三項判斷、填表、短長答拆題提示、60 秒極速強攻賽</strong>及<strong>錯題重溫冊</strong>。</p>
+            <p>👑 <strong>以登榜過關為榮：</strong>每完成一場挑戰即可累積功名積分、延續每日打卡連勝、衝擊<strong>龍門金榜／本週新星榜／進步之星榜／連續打卡榜</strong>、解鎖 6 款師批認證<strong>個人榮譽狀</strong>及 ${(QXF.Honors ? QXF.Honors.BADGES : QXF.CONFIG.BADGES).length} 枚<strong>專屬個人榮譽徽章</strong>！</p>
+          </div>
+
+          <div class="role-grid">
+            <button type="button" class="role-card student" id="btnRoleStudent">
+              <span class="role-icon">🎓</span>
+              <span class="role-name">學生登入</span>
+              <span class="role-hint">點選年份・班別・學號＋專屬數字密碼<br/>晉升功名・領榮譽狀・爭龍門金榜</span>
+            </button>
+
+            <button type="button" class="role-card teacher" id="btnRoleTeacher">
+              <span class="role-icon">👩‍🏫</span>
+              <span class="role-name">老師專區</span>
+              <span class="role-hint">超級管理員／一般老師<br/>查看班別表現・匯出報表・管理名單</span>
+            </button>
+
+            <button type="button" class="role-card guest" id="btnRoleGuest">
+              <span class="role-icon">🧭</span>
+              <span class="role-name">訪客</span>
+              <span class="role-hint">免密碼即時試玩全部遊戲與極速賽<br/>並可預覽全部榮譽狀及專屬徽章設計</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    `;
+
+    document.getElementById('btnRoleStudent').onclick = () => navigate('student-login');
+    document.getElementById('btnRoleTeacher').onclick = () => navigate('teacher-role');
+    document.getElementById('btnRoleGuest').onclick = () => {
+      QXF.Storage.clearSession();
+      state.user = {
+        role: 'guest',
+        id: 'guest-local',
+        fullName: '訪客',
+        year: '-',
+        className: '訪客',
+        classNo: '-'
+      };
+      state.hubTab = 'lessons';
+      toast('歡迎訪客！你可自由體驗精選示範題、60 秒極速賽，並預覽各款榮譽狀及個人徽章設計。');
+      QXF.Storage.fetchPublicLeaderboards().then(() => { if (state.view === 'passage-select') render(); });
+      navigate('passage-select');
+    };
+  }
+
+  // =========================================================================
+  // 第二層（學生）：後端查遮罩名（如 XX心）+ 後端三校密碼驗證（10 分鐘 10 次頻率限制）+ 6 小時 Token 載入題庫
+  // =========================================================================
+  function renderStudentLogin(root) {
+    const meta = QXF.Storage.getPublicMeta();
+    const years = (meta && meta.years && meta.years.length) ? meta.years : QXF.CONFIG.DEFAULT_YEARS;
+    const classes = (meta && meta.classes && meta.classes.length) ? meta.classes : QXF.CONFIG.DEFAULT_CLASSES;
+
+    root.innerHTML = `
+      <div class="card" style="max-width:600px;margin:10px auto 0;">
+        <span class="badge badge-jade mb-1">🔒 學生身份安全核實（第二層）</span>
+        <h2 class="text-serif" style="margin:6px 0 4px;color:var(--indigo-900);">同學你好！請登入奪星殿堂</h2>
+        <p class="text-muted" style="margin-top:0;">點選就讀年份、班別並輸入學號（班號），系統僅顯示遮罩姓名保障私隱；通過後端密碼驗證後即獲 6 小時專屬通行證並載入完整題庫（自動識別本校 5 位／WSC 6 位／QOS 4 位數字密碼）。</p>
+
+        <div class="tabs" style="margin-top:14px;">
+          <button type="button" class="tab-btn active" id="tabLoginClass">以年份・班別・學號登入</button>
+          <button type="button" class="tab-btn" id="tabLoginEmail">以學生電郵登入</button>
+        </div>
+
+        <div id="paneLoginClass">
+          <div class="grid-3" style="gap:10px;">
+            <div class="form-group">
+              <label class="form-label" for="stuYear">就讀年份</label>
+              <select class="select" id="stuYear">
+                ${years.map((y) => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="stuClass">班別</label>
+              <select class="select" id="stuClass">
+                ${classes.map((c) => `<option value="${escapeHtml(c)}" ${c === '4T' ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="stuNo">學號（班號）</label>
+              <input class="input" id="stuNo" type="number" min="1" max="50" placeholder="例如：1" />
+            </div>
+          </div>
+
+          <div class="card-subtle" id="stuLookupBox" style="margin:8px 0 14px;">
+            <span class="text-muted">請輸入學號（班號），系統將向後端查詢你的遮罩姓名（如 XX心）以供核對……</span>
+          </div>
+
+          <div id="stuPinWrap" class="hidden" style="margin-bottom:14px;">
+            <label class="form-label" id="stuPinLabel" for="stuPinInput">請輸入 5 位數字密碼 *</label>
+            <div style="display:grid;grid-template-columns:minmax(140px,190px) 1fr;gap:10px;align-items:center;margin-top:6px;">
+              <input class="input" id="stuPinInput" type="password" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="5 位數字密碼" style="letter-spacing:0.2em;font-weight:800;text-align:center;" />
+              <div id="stuPinHint" style="font-size:0.84rem;color:var(--ink-secondary);background:#fffbeb;border:1.5px solid #fcd34d;border-radius:10px;padding:8px 10px;line-height:1.45;">
+                💡 <strong>密碼提示：</strong>為學校電郵中「入學年份」後的 <strong>5 位數字</strong>（例如：<code>s202312345@hm……</code>，密碼即為 <strong>12345</strong>）。
+              </div>
+            </div>
+            <div id="stuPinError" style="color:var(--cinnabar);font-size:0.85rem;margin-top:6px;font-weight:700;"></div>
+          </div>
+
+          <button type="button" class="btn btn-gold" id="btnStudentConfirm" style="width:100%;font-size:1rem;" disabled>🚀 驗證密碼並載入完整題庫 ➔</button>
+
+          <div class="card-subtle mt-3" style="font-size:0.84rem;">
+            <strong>🔒 私隱保護說明：</strong> 登入前只顯示遮罩姓名，密碼核對全程於安全後端執行（10 分鐘內最多嘗試 10 次），絕不在瀏覽器存放同學名單。
+          </div>
+        </div>
+
+        <div id="paneLoginEmail" class="hidden">
+          <div class="form-group">
+            <label class="form-label" for="stuEmailInput">學生學校電郵</label>
+            <input class="input" id="stuEmailInput" type="email" placeholder="例如：s202312345@hm…… / s231234@wsc....... / s20211234@qos......." />
+          </div>
+          <div class="form-group">
+            <label class="form-label" id="stuEmailPinLabel" for="stuEmailPinInput">專屬數字密碼（本校 5 位／WSC 6 位／QOS 4 位）</label>
+            <div style="display:grid;grid-template-columns:minmax(140px,190px) 1fr;gap:10px;align-items:center;">
+              <input class="input" id="stuEmailPinInput" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="輸入數字密碼" style="letter-spacing:0.2em;font-weight:800;text-align:center;" />
+              <div id="stuEmailPinHint" style="font-size:0.84rem;color:var(--ink-secondary);background:#fffbeb;border:1.5px solid #fcd34d;border-radius:10px;padding:8px 10px;line-height:1.45;">
+                💡 <strong>密碼提示：</strong>本校同學為入學年份後 <strong>5 位數字</strong>（如 <code>12345</code>）；<strong>WSC 同學</strong>為 <code>@</code> 前全部 <strong>6 位數字</strong>（如 <code>s231234@wsc.......</code> → <strong>231234</strong>）；<strong>QOS 同學</strong>為入學年份後 <strong>4 位數字</strong>（如 <code>s20211234@qos.......</code> → <strong>1234</strong>）。
+              </div>
+            </div>
+            <div id="stuEmailPinError" style="color:var(--cinnabar);font-size:0.85rem;margin-top:6px;font-weight:700;"></div>
+          </div>
+          <button type="button" class="btn btn-gold" id="btnStudentEmailLogin" style="width:100%;">驗證密碼並載入完整題庫</button>
+        </div>
+      </div>
+    `;
+
+    const tabClass = document.getElementById('tabLoginClass');
+    const tabEmail = document.getElementById('tabLoginEmail');
+    const paneClass = document.getElementById('paneLoginClass');
+    const paneEmail = document.getElementById('paneLoginEmail');
+
+    tabClass.onclick = () => {
+      tabClass.classList.add('active'); tabEmail.classList.remove('active');
+      paneClass.classList.remove('hidden'); paneEmail.classList.add('hidden');
+    };
+    tabEmail.onclick = () => {
+      tabEmail.classList.add('active'); tabClass.classList.remove('active');
+      paneEmail.classList.remove('hidden'); paneClass.classList.add('hidden');
+    };
+
+    const yearEl = document.getElementById('stuYear');
+    const classEl = document.getElementById('stuClass');
+    const noEl = document.getElementById('stuNo');
+    const lookupBox = document.getElementById('stuLookupBox');
+    const pinWrap = document.getElementById('stuPinWrap');
+    const pinLabel = document.getElementById('stuPinLabel');
+    const pinInput = document.getElementById('stuPinInput');
+    const pinHint = document.getElementById('stuPinHint');
+    const pinError = document.getElementById('stuPinError');
+    const confirmBtn = document.getElementById('btnStudentConfirm');
+    let lookupSeq = 0;
+    let foundRemote = false;
+    let currentPinMaxLen = 5;
+
+    function applyPinUiByScheme(scheme) {
+      if (scheme === 'wsc') {
+        currentPinMaxLen = 6;
+        pinInput.maxLength = 6;
+        pinInput.placeholder = '6 位數字密碼';
+        pinLabel.textContent = '請輸入 6 位數字密碼（WSC 學生）*';
+        pinHint.innerHTML = '💡 <strong>WSC 學生密碼提示：</strong>為學校電郵 <code>@</code> 前的<strong>全部 6 位數字</strong>（例如：<code>s231234@wsc.......</code>，密碼即為 <strong>231234</strong>）。';
+      } else if (scheme === 'qos') {
+        currentPinMaxLen = 4;
+        pinInput.maxLength = 4;
+        pinInput.placeholder = '4 位數字密碼';
+        pinLabel.textContent = '請輸入 4 位數字密碼（QOS 學生）*';
+        pinHint.innerHTML = '💡 <strong>QOS 學生密碼提示：</strong>為學校電郵中「入學年份」後的 <strong>4 位數字</strong>（例如：<code>s20211234@qos.......</code>，密碼即為 <strong>1234</strong>）。';
+      } else {
+        currentPinMaxLen = 5;
+        pinInput.maxLength = 5;
+        pinInput.placeholder = '5 位數字密碼';
+        pinLabel.textContent = '請輸入 5 位數字密碼 *';
+        pinHint.innerHTML = '💡 <strong>密碼提示：</strong>為學校電郵中「入學年份」後的 <strong>5 位數字</strong>（例如：<code>s202312345@hm……</code>，密碼即為 <strong>12345</strong>）。';
+      }
+      pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, currentPinMaxLen);
+    }
+
+    function checkMatch() {
+      const noVal = noEl.value.trim();
+      pinError.textContent = '';
+      applyPinUiByScheme(QXF.Storage.getStudentPinScheme(classEl.value));
+      if (lookupDebounceTimer) clearTimeout(lookupDebounceTimer);
+      if (!noVal) {
+        foundRemote = false;
+        lookupBox.innerHTML = `<span class="text-muted">請輸入學號（班號），系統將向後端查詢你的遮罩姓名（如 XX心）以供核對……</span>`;
+        pinWrap.classList.add('hidden');
+        pinInput.value = '';
+        confirmBtn.disabled = true;
+        return;
+      }
+      lookupBox.innerHTML = `<span class="text-muted">🔍 正在向安全後端核對班別及學號……</span>`;
+      const mySeq = ++lookupSeq;
+      lookupDebounceTimer = setTimeout(async () => {
+        const res = await QXF.Storage.lookupStudentRemote(yearEl.value, classEl.value, noVal);
+        if (mySeq !== lookupSeq) return;
+        if (res && res.ok && res.found) {
+          foundRemote = true;
+          applyPinUiByScheme(res.pinScheme || QXF.Storage.getStudentPinScheme(classEl.value));
+          lookupBox.innerHTML = `
+            <div style="color:#065f46;font-weight:800;font-size:1.02rem;">
+              🔒 遮罩姓名核對：<strong>${escapeHtml(res.maskedName)}</strong> 同學（${escapeHtml(yearEl.value)} ${escapeHtml(classEl.value)} 班 ${escapeHtml(noVal)} 號）
+            </div>
+          `;
+          pinWrap.classList.remove('hidden');
+          confirmBtn.disabled = false;
+        } else if (res && res.ok && !res.found) {
+          foundRemote = false;
+          lookupBox.innerHTML = `
+            <div style="color:var(--cinnabar);font-weight:700;">
+              ⚠️ 未在名單找到「${escapeHtml(yearEl.value)} ${escapeHtml(classEl.value)} 班 ${escapeHtml(noVal)} 號」，請核對資料或通知老師登記。
+            </div>
+          `;
+          pinWrap.classList.add('hidden');
+          pinInput.value = '';
+          confirmBtn.disabled = true;
+        } else {
+          foundRemote = false;
+          lookupBox.innerHTML = `
+            <div style="color:var(--cinnabar);font-weight:700;">
+              ⚠️ ${escapeHtml((res && res.error) || '暫時未能連接安全後端，請稍後再試。')}
+            </div>
+          `;
+          pinWrap.classList.add('hidden');
+          confirmBtn.disabled = true;
+        }
+      }, 260);
+    }
+
+    async function submitClassLogin() {
+      if (!foundRemote) return;
+      const pinVal = pinInput.value.trim();
+      if (pinVal.length !== currentPinMaxLen) {
+        pinError.textContent = `❌ 請輸入 ${currentPinMaxLen} 位數字密碼。`;
+        pinInput.focus();
+        return;
+      }
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = '🔐 正在驗證密碼並載入完整題庫……';
+      pinError.textContent = '';
+      const res = await QXF.Storage.studentLogin(yearEl.value, classEl.value, noEl.value.trim(), pinVal);
+      if (!res.ok) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = '🚀 驗證密碼並載入完整題庫 ➔';
+        pinError.textContent = '❌ ' + (res.error || '密碼驗證失敗。');
+        toast(res.error || '密碼驗證失敗。');
+        pinInput.focus();
+        return;
+      }
+      state.user = res.user;
+      state.hubTab = 'lessons';
+      if (res.bankLoaded) {
+        toast(`✅ 驗證成功！歡迎回到奪星殿堂，${res.user.fullName}同學！（完整題庫已安全載入）`);
+      } else {
+        toast(`歡迎回來，${res.user.fullName}同學！（${res.bankError || '暫以示範題庫運作'}）`);
+      }
+      navigate('passage-select');
+    }
+
+    yearEl.onchange = checkMatch;
+    classEl.onchange = checkMatch;
+    noEl.oninput = checkMatch;
+    pinInput.oninput = () => {
+      pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, currentPinMaxLen);
+      pinError.textContent = '';
+    };
+    pinInput.onkeydown = (e) => { if (e.key === 'Enter') submitClassLogin(); };
+    confirmBtn.onclick = submitClassLogin;
+
+    const emailInp = document.getElementById('stuEmailInput');
+    const emailPinInp = document.getElementById('stuEmailPinInput');
+    const emailPinLbl = document.getElementById('stuEmailPinLabel');
+    const emailPinHint = document.getElementById('stuEmailPinHint');
+    const emailPinErr = document.getElementById('stuEmailPinError');
+    const emailLoginBtn = document.getElementById('btnStudentEmailLogin');
+    let emailPinMaxLen = 6;
+    const updateEmailPinHint = () => {
+      const val = emailInp.value.trim();
+      emailPinErr.textContent = '';
+      if (!val) {
+        emailPinMaxLen = 6;
+        emailPinInp.maxLength = 6;
+        emailPinLbl.textContent = '專屬數字密碼（本校 5 位／WSC 6 位／QOS 4 位）';
+        emailPinHint.innerHTML = '💡 <strong>密碼提示：</strong>本校同學為入學年份後 <strong>5 位數字</strong>（如 <code>12345</code>）；<strong>WSC 同學</strong>為 <code>@</code> 前全部 <strong>6 位數字</strong>（如 <code>s231234@wsc.......</code> → <strong>231234</strong>）；<strong>QOS 同學</strong>為入學年份後 <strong>4 位數字</strong>（如 <code>s20211234@qos.......</code> → <strong>1234</strong>）。';
+      } else {
+        const scheme = QXF.Storage.getStudentPinScheme('', val);
+        if (scheme === 'wsc') {
+          emailPinMaxLen = 6;
+          emailPinInp.maxLength = 6;
+          emailPinInp.placeholder = '6 位數字密碼';
+          emailPinLbl.textContent = '請輸入 6 位數字密碼（WSC 學生）';
+          emailPinHint.innerHTML = '💡 <strong>WSC 學生密碼提示：</strong>請輸入電郵 <code>@</code> 前的<strong>全部 6 位數字</strong>（例如 <code>s231234@wsc.......</code> → <strong>231234</strong>）。';
+        } else if (scheme === 'qos') {
+          emailPinMaxLen = 4;
+          emailPinInp.maxLength = 4;
+          emailPinInp.placeholder = '4 位數字密碼';
+          emailPinLbl.textContent = '請輸入 4 位數字密碼（QOS 學生）';
+          emailPinHint.innerHTML = '💡 <strong>QOS 學生密碼提示：</strong>請輸入電郵中「入學年份」後的 <strong>4 位數字</strong>（例如 <code>s20211234@qos.......</code> → <strong>1234</strong>）。';
+        } else {
+          emailPinMaxLen = 5;
+          emailPinInp.maxLength = 5;
+          emailPinInp.placeholder = '5 位數字密碼';
+          emailPinLbl.textContent = '請輸入 5 位數字密碼';
+          emailPinHint.innerHTML = '💡 <strong>密碼提示：</strong>電郵中「入學年份」後的 <strong>5 位數字</strong>（如 <code>s202312345@hm……</code> → <strong>12345</strong>）。';
+        }
+      }
+      emailPinInp.value = emailPinInp.value.replace(/\D/g, '').slice(0, emailPinMaxLen);
+    };
+    emailInp.oninput = updateEmailPinHint;
+    emailPinInp.oninput = () => {
+      emailPinInp.value = emailPinInp.value.replace(/\D/g, '').slice(0, emailPinMaxLen);
+      emailPinErr.textContent = '';
+    };
+
+    emailLoginBtn.onclick = async () => {
+      const em = emailInp.value.trim();
+      const pinVal = emailPinInp.value.trim();
+      if (!em || !em.includes('@')) { emailPinErr.textContent = '❌ 請輸入有效的學校電郵。'; return; }
+      emailLoginBtn.disabled = true;
+      emailLoginBtn.textContent = '🔐 正在驗證並載入完整題庫……';
+      const res = await QXF.Storage.studentEmailLogin(em, pinVal);
+      if (!res.ok) {
+        emailLoginBtn.disabled = false;
+        emailLoginBtn.textContent = '驗證密碼並載入完整題庫';
+        emailPinErr.textContent = '❌ ' + (res.error || '驗證失敗。');
+        toast(res.error || '驗證失敗。');
+        return;
+      }
+      state.user = res.user;
+      state.hubTab = 'lessons';
+      toast(`✅ 驗證成功！歡迎回來，${res.user.fullName}同學！`);
+      navigate('passage-select');
+    };
+  }
+
+  // =========================================================================
+  // 第二層（老師）：超級管理員（強制後端密碼）vs 一般老師（後端驗證電郵，零公開電郵）
+  // =========================================================================
+  function renderTeacherRole(root) {
+    root.innerHTML = `
+      <div class="card" style="max-width:740px;margin:10px auto 0;">
+        <span class="badge badge-indigo mb-1">🔒 老師安全專區（第二層）</span>
+        <h2 class="text-serif" style="margin:6px 0 8px;color:var(--indigo-900);">請選擇老師權限類別並完成驗證</h2>
+        <p class="text-muted">為保障師生私隱，所有老師電郵與超級管理員密碼均存於安全雲端後端，前端零明文展示；通過驗證後將獲發 6 小時專屬管理通行證。</p>
+
+        <div class="grid-2 mt-3">
+          <div class="card-subtle" style="border:2px solid var(--gold);display:flex;flex-direction:column;justify-content:space-between;">
+            <div>
+              <h3 class="text-serif" style="margin:0 0 6px;color:var(--indigo-900);">👑 超級管理員</h3>
+              <p class="text-muted" style="margin:0 0 12px;">
+                完整權限：檢視全級成績及真實姓名、一鍵清除不當暱稱、審查及刪除「⚠️ 疑異常」紀錄、管理學生與老師名單及匯出報告。
+              </p>
+              <div class="form-group">
+                <label class="form-label" for="adminPinInput">超級管理員密碼（強制後端驗證）*</label>
+                <input class="input" id="adminPinInput" type="password" autocomplete="off" placeholder="請輸入超級管理員密碼" />
+              </div>
+            </div>
+            <button type="button" class="btn btn-gold" id="btnEnterSuperAdmin">🔐 驗證並進入超級管理後台 ➔</button>
+          </div>
+
+          <div class="card-subtle" style="border:2px solid var(--indigo);display:flex;flex-direction:column;justify-content:space-between;">
+            <div>
+              <h3 class="text-serif" style="margin:0 0 6px;color:var(--indigo-900);">📘 一般老師（Viewer 權限）</h3>
+              <p class="text-muted" style="margin:0 0 12px;">
+                於超級管理員事先登記後，輸入已登記之學校電郵完成驗證，即可檢視學生真實姓名與表現、清除不當暱稱、刪除異常紀錄及新增學生。
+              </p>
+              <div class="form-group">
+                <label class="form-label" for="genTeacherEmail">已登記之老師電郵 *</label>
+                <input class="input" id="genTeacherEmail" type="email" autocomplete="off" placeholder="請輸入已登記之老師電郵" />
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" id="btnEnterGeneralTeacher">🔐 驗證並以一般老師進入 ➔</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const adminPinEl = document.getElementById('adminPinInput');
+    const btnAdmin = document.getElementById('btnEnterSuperAdmin');
+    const doAdminLogin = async () => {
+      const pin = (adminPinEl.value || '').trim();
+      if (!pin) { toast('請輸入超級管理員密碼！'); adminPinEl.focus(); return; }
+      btnAdmin.disabled = true;
+      btnAdmin.textContent = '🔐 後端驗證中……';
+      const res = await QXF.Storage.adminLogin(pin);
+      if (!res.ok) {
+        btnAdmin.disabled = false;
+        btnAdmin.textContent = '🔐 驗證並進入超級管理後台 ➔';
+        toast(res.error || '超級管理員密碼不正確。');
+        adminPinEl.focus();
+        return;
+      }
+      state.user = res.user;
+      toast('✅ 超級管理員驗證成功！');
+      navigate('super-admin');
+    };
+    btnAdmin.onclick = doAdminLogin;
+    adminPinEl.onkeydown = (e) => { if (e.key === 'Enter') doAdminLogin(); };
+
+    const tchEmailEl = document.getElementById('genTeacherEmail');
+    const btnTch = document.getElementById('btnEnterGeneralTeacher');
+    const doTeacherLogin = async () => {
+      const email = (tchEmailEl.value || '').trim();
+      if (!email || !email.includes('@')) { toast('請輸入有效的已登記老師電郵。'); tchEmailEl.focus(); return; }
+      btnTch.disabled = true;
+      btnTch.textContent = '🔐 後端驗證中……';
+      const res = await QXF.Storage.teacherLogin(email);
+      if (!res.ok) {
+        btnTch.disabled = false;
+        btnTch.textContent = '🔐 驗證並以一般老師進入 ➔';
+        toast(res.error || '未找到此老師登記資料。');
+        return;
+      }
+      state.user = res.user;
+      toast(`✅ 驗證成功！歡迎，${res.user.name}！`);
+      navigate('general-teacher');
+    };
+    btnTch.onclick = doTeacherLogin;
+    tchEmailEl.onkeydown = (e) => { if (e.key === 'Enter') doTeacherLogin(); };
+  }
+
+  // =========================================================================
+  // 第二層（學生／訪客大廳）：功名段位橫幅 + 三大競技場 + 十二篇 + 多維金榜 + 榮譽狀＆徽章殿堂 + 錯題重溫冊
+  // =========================================================================
+  function renderStudentHub(root) {
+    const user = state.user || { role: 'guest', fullName: '訪客' };
+    const isGuest = user.role === 'guest';
+    const settings = QXF.Storage.getSettings();
+    const myRecords = isGuest ? [] : QXF.Storage.getStudentRecords(user);
+    const lbAll = QXF.Storage.getLeaderboard('all');
+    const myKey = isGuest ? '' : QXF.Storage.getStudentKey(user);
+    const myAnonId = isGuest ? '' : (user.anonId || '');
+    const myRankIdx = myAnonId ? lbAll.findIndex((x) => x.anonId === myAnonId) : -1;
+    const blitzTodayCount = isGuest ? 0 : QXF.Storage.getBlitzTodayCount();
+    const myXp = myRecords.reduce((s, r) => s + Number(r.pointsEarned || 0), 0);
+    const rankInfo = QXF.Storage.getRankInfo(myXp);
+    const honorsData = QXF.Honors
+      ? QXF.Honors.evaluateHonors(myRecords, { clearedMistakesAll: myKey ? QXF.Storage.hasClearedAllMistakes(myKey) : false })
+      : { metrics: { xp: myXp, currentStreak: 0, bestStreak: 0, improvement: { bestDelta: 0 } }, badges: [], unlockedBadges: [], certificates: [], unlockedCertificates: [] };
+    const myBadges = honorsData.badges;
+    const unlockedCount = honorsData.unlockedBadges.length;
+    const unlockedCertCount = honorsData.unlockedCertificates.length;
+    const equippedBadgeId = myKey ? QXF.Storage.getEquippedBadgeId(myKey) : '';
+    const equippedBadge = equippedBadgeId ? myBadges.find((b) => b.id === equippedBadgeId && b.unlocked) || null : null;
+    const myMistakes = QXF.Storage.getMistakes(user);
+    const dailyDone = QXF.Storage.hasCompletedDailyToday(user);
+    const todayHk = QXF.Honors ? QXF.Honors.getHkDateStr() : new Date().toISOString().slice(0, 10);
+
+    const bestAccFor = (pid) => {
+      const sub = myRecords.filter((r) => r.passageId === pid);
+      return sub.length ? Math.max(...sub.map((r) => Number(r.accuracy || 0))) : null;
+    };
+
+    let tabBody = '';
+
+    if (state.hubTab === 'lessons') {
+      const passages = QXF.CONFIG.PASSAGES.filter((p) => p.active || settings.showLockedPassages);
+      tabBody = `
+        <div class="arena-grid">
+          <div class="arena-card exam">
+            <div>
+              <h2>🏆 跨篇 DSE 綜合大考</h2>
+              <p>隨機跨篇抽取《岳陽樓記》、《論仁論孝》及《廉頗藺相如列傳》10 題（詞解・語法・句譯・三項判斷・摘錄・短答），全面洗牌實戰！</p>
+              <div class="arena-pill-row">
+                <span class="arena-pill">📝 跨篇 10 題</span>
+                <span class="arena-pill">👑 1.25× 功名積分</span>
+                <span class="arena-pill">🏅 可奪「跨篇奪星」</span>
+              </div>
+            </div>
+            <button type="button" class="btn btn-gold" id="btnStartCrossExam">立即挑戰跨篇 DSE 大考 ➔</button>
+          </div>
+
+          <div class="arena-card blitz">
+            <div>
+              <h2>⚡ 60 秒極速強攻賽</h2>
+              <p>高燃快節奏街機挑戰！設有<strong>護榜防盲撳機制</strong>：0.8 秒讀題鎖、答錯鎖 2.5 秒並扣 3 秒、三面軍令（錯 3 題收兵），準確率 ≥ 70% 且答對 ≥ 3 題即計分入榜！</p>
+              <div class="arena-pill-row">
+                <span class="arena-pill">⏱️ 60 秒・🚩 三面軍令</span>
+                <span class="arena-pill">🛡️ ≥70% 且 ≥3 題入榜</span>
+                <span class="arena-pill">📅 ${isGuest ? '訪客精選試玩' : `今日戰功場次 ${Math.min(blitzTodayCount, 3)} / 3`}</span>
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" id="btnStartBlitz" style="background:#0c1228;color:#f5c842;">⚡ 馬上開打 60 秒極速賽 ➔</button>
+          </div>
+
+          <div class="arena-card daily">
+            <div>
+              <h2>🎯 今日強心 5 題</h2>
+              <p>每日限定跨篇快閃任務！花 2 分鐘完成今日精選 5 題，首勝額外領取 <strong>+50 打卡積分</strong>並延續<strong>連續打卡 Streak</strong>！</p>
+              <div class="arena-pill-row">
+                <span class="arena-pill">📅 ${escapeHtml(todayHk)}</span>
+                <span class="arena-pill">${dailyDone ? '✅ 今日已打卡領獎' : '🎁 首勝 +50 XP'}</span>
+              </div>
+            </div>
+            <button type="button" class="btn btn-gold" id="btnStartDaily">${dailyDone ? '🔄 重溫今日 5 題' : '🎯 領取今日強心任務 ➔'}</button>
+          </div>
+        </div>
+
+        <h3 class="text-serif mb-2" style="color:var(--indigo-900);font-size:1.18rem;">📚 HKDSE 十二篇指定文言篇章（先看精讀翻卡，再闖關奪榮譽狀）</h3>
+        <div class="grid-3">
+          ${passages.slice().sort((a, b) => Number(Boolean(b.active)) - Number(Boolean(a.active)) || a.order - b.order).map((p) => {
+            const qCount = p.active ? getPassageQuestionCount(p.id) : 0;
+            const best = p.active ? bestAccFor(p.id) : null;
+            const icon = p.id === 'yueyang' ? '🏯' : p.id === 'lunyu' ? '📜' : p.id === 'lianpo' ? '🛡️' : '🔒';
+            const topColor = p.id === 'yueyang' ? '#4338ca' : p.id === 'lunyu' ? '#059669' : p.id === 'lianpo' ? '#b91c1c' : '#94a3b8';
+            return `
+              <article class="passage-card ${p.active ? 'active' : 'locked'}" style="${p.active ? `border-top-color:${topColor};` : ''}">
+                <div>
+                  <div class="flex-between mb-1">
+                    <span class="badge ${p.active ? 'badge-indigo' : 'badge-muted'}">第 ${p.order} 篇・${escapeHtml(p.dynasty)}</span>
+                    <span style="font-size:1.45rem;">${icon}</span>
+                  </div>
+                  <h3 class="passage-title">${escapeHtml(p.title)}</h3>
+                  <div class="text-muted" style="font-size:0.84rem;margin:2px 0 8px;">作者／出處：${escapeHtml(p.author)}</div>
+                  ${p.summary ? `<p style="font-size:0.86rem;color:var(--ink-secondary);margin:0;">${escapeHtml(p.summary)}</p>` : `<p class="text-muted" style="font-size:0.84rem;margin:0;">篇章題庫與互動遊戲正在建構中，敬請期待。</p>`}
+                </div>
+                <div>
+                  ${p.active ? `
+                    <div class="passage-best-bar mb-2">
+                      <span>📝 題庫：${qCount} 題</span>
+                      <span style="color:${best !== null && best >= 85 ? 'var(--jade)' : 'var(--indigo-700)'};">
+                        ${best !== null ? `最高紀錄：${best}% ${best >= 85 ? '🏅' : ''}` : '尚未挑戰'}
+                      </span>
+                    </div>
+                    <div class="grid-2" style="gap:8px;">
+                      <button type="button" class="btn btn-outline btn-sm open-study-btn" data-id="${escapeHtml(p.id)}">📖 精讀翻卡</button>
+                      <button type="button" class="btn btn-primary btn-sm open-passage-btn" data-id="${escapeHtml(p.id)}">🎮 開始闖關</button>
+                    </div>
+                  ` : `<button type="button" class="btn btn-outline btn-sm" style="width:100%;" disabled>建構中</button>`}
+                </div>
+              </article>
+            `;
+          }).join('')}
+        </div>
+      `;
+    } else if (state.hubTab === 'leaderboard') {
+      tabBody = renderLeaderboardTabHtml(user, myAnonId, isGuest);
+    } else if (state.hubTab === 'badges') {
+      tabBody = renderHonorsHallHtml(user, myKey, honorsData, equippedBadgeId, isGuest);
+    } else if (state.hubTab === 'mistakes') {
+      tabBody = renderMistakesTabHtml(myMistakes, isGuest);
+    } else {
+      tabBody = `
+        <div class="card">
+          <h3 class="text-serif mb-2" style="margin-top:0;color:var(--indigo-900);font-size:1.22rem;">📊 我的戰績與溫習紀錄（共 ${myRecords.length} 場）</h3>
+          ${myRecords.length === 0 ? `<p class="text-muted" style="text-align:center;padding:24px 0;">尚未有挑戰紀錄，立即開打「60 秒極速強攻賽」或挑選篇章闖關吧！</p>` : `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>時間</th><th>篇章／項目</th><th>模式</th><th>得分</th><th>準確率</th><th>最高連勝</th><th>用時</th><th>積分</th></tr></thead>
+                <tbody>
+                  ${myRecords.map((r) => `
+                    <tr>
+                      <td>${escapeHtml(new Date(r.timestamp).toLocaleString('zh-HK'))}</td>
+                      <td><strong>${escapeHtml(r.passageTitle)}</strong></td>
+                      <td>${escapeHtml(r.modeTitle)}</td>
+                      <td><strong>${r.score} / ${r.maxScore}</strong></td>
+                      <td>${r.accuracy}%</td>
+                      <td>${r.maxStreak ? `🔥 ${r.maxStreak}` : '-'}</td>
+                      <td>${formatDuration(r.durationSec)}</td>
+                      <td style="color:var(--gold);font-weight:800;">+${r.pointsEarned || 0}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    root.innerHTML = `
+      ${isGuest ? `
+        <div class="hint-panel mb-3">
+          🧭 <strong>訪客試玩模式（精選示範題）</strong>：你可自由試玩《岳陽樓記》、《論仁、論孝、論君子》及《廉頗藺相如列傳》精選示範題、60 秒極速賽，並可預覽全部 6 款師批榮譽狀及 ${myBadges.length} 枚專屬個人徽章設計！<strong>以本校／協作學校學生帳號登入即可解鎖後端完整 219 題大題庫及登榜！</strong>
+        </div>
+      ` : `
+        <div class="rank-banner">
+          <div class="rank-identity">
+            <div class="rank-emblem">${equippedBadge ? equippedBadge.icon : rankInfo.current.icon}</div>
+            <div style="flex:1;min-width:0;">
+              <div class="rank-title-row">
+                <span class="rank-name-big">${escapeHtml(user.fullName)}</span>
+                <span class="rank-badge-gold">${rankInfo.current.icon} ${escapeHtml(rankInfo.current.title)}</span>
+                ${equippedBadge ? `<span class="equipped-tag">${equippedBadge.icon} ${escapeHtml(equippedBadge.name)}</span>` : ''}
+                <span class="badge" style="background:rgba(255,255,255,0.14);color:#e2e8f0;">${escapeHtml(user.className)} (${escapeHtml(user.classNo)}號)</span>
+              </div>
+              <div class="rank-desc-line">${escapeHtml(rankInfo.current.desc)}</div>
+              <div class="xp-bar-wrap"><div class="xp-bar-fill" style="width:${rankInfo.progressPct}%;"></div></div>
+              <div class="xp-meta-row">
+                <span>功名積分：${myXp} XP</span>
+                <span>${rankInfo.next ? `距晉升「${rankInfo.next.title}」尚差 ${Math.max(0, rankInfo.next.minXp - myXp)} 分` : '👑 已登頂 DSE 強心狀元最高段位！'}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="rank-mini-stats">
+            <div class="rank-mini-box">
+              <div class="val">${myRankIdx >= 0 ? `#${myRankIdx + 1}` : '--'}</div>
+              <div class="lbl">金榜名次</div>
+            </div>
+            <div class="rank-mini-box">
+              <div class="val">🔥 ${honorsData.metrics.currentStreak || 0}天</div>
+              <div class="lbl">連續打卡</div>
+            </div>
+            <div class="rank-mini-box">
+              <div class="val">${unlockedCount}/${myBadges.length}</div>
+              <div class="lbl">榮譽徽章</div>
+            </div>
+            <div class="rank-mini-box">
+              <div class="val">${unlockedCertCount}/${honorsData.certificates.length}</div>
+              <div class="lbl">榮譽狀</div>
+            </div>
+          </div>
+        </div>
+      `}
+
+      <div class="tabs">
+        <button type="button" class="tab-btn ${state.hubTab === 'lessons' ? 'active' : ''}" data-htab="lessons">📖 篇章溫習與競技場</button>
+        <button type="button" class="tab-btn ${state.hubTab === 'leaderboard' ? 'active' : ''}" data-htab="leaderboard">🏆 龍門金榜＆爭霸</button>
+        <button type="button" class="tab-btn ${state.hubTab === 'badges' ? 'active' : ''}" data-htab="badges">🏅 榮譽狀＆專屬徽章 (${unlockedCount}/${myBadges.length})</button>
+        <button type="button" class="tab-btn ${state.hubTab === 'mistakes' ? 'active' : ''}" data-htab="mistakes">📕 錯題重溫冊${myMistakes.length ? ` (${myMistakes.length})` : ''}</button>
+        ${!isGuest ? `<button type="button" class="tab-btn ${state.hubTab === 'history' ? 'active' : ''}" data-htab="history">📊 我的戰績</button>` : ''}
+      </div>
+
+      ${tabBody}
+    `;
+
+    root.querySelectorAll('[data-htab]').forEach((btn) => {
+      btn.onclick = () => { state.hubTab = btn.dataset.htab; renderStudentHub(root); };
+    });
+
+    const crossBtn = document.getElementById('btnStartCrossExam');
+    if (crossBtn) crossBtn.onclick = () => startCrossExam();
+    const blitzBtn = document.getElementById('btnStartBlitz');
+    if (blitzBtn) blitzBtn.onclick = () => startBlitzChallenge();
+    const dailyBtn = document.getElementById('btnStartDaily');
+    if (dailyBtn) dailyBtn.onclick = () => startDailyChallenge();
+
+    root.querySelectorAll('.open-passage-btn').forEach((btn) => {
+      btn.onclick = () => { state.selectedPassageId = btn.dataset.id; navigate('passage-hub'); };
+    });
+    root.querySelectorAll('.open-study-btn').forEach((btn) => {
+      btn.onclick = () => {
+        state.selectedPassageId = btn.dataset.id;
+        state.studyTab = 'text';
+        state.flippedCards = new Set();
+        navigate('study-tool');
+      };
+    });
+    root.querySelectorAll('.lb-scope-btn').forEach((btn) => {
+      btn.onclick = () => { state.lbScope = btn.dataset.scope; renderStudentHub(root); };
+    });
+
+    // ---- 排行榜公開暱稱設定事件（學生自訂／修改，寫入 Google Sheet「暱稱」欄） ----
+    const lbNickInp = document.getElementById('lbNickInput');
+    const lbNickBtn = document.getElementById('btnSaveLbNick');
+    if (lbNickBtn && lbNickInp && !isGuest) {
+      const saveLbNick = async () => {
+        const val = lbNickInp.value.trim().slice(0, 16);
+        lbNickBtn.disabled = true;
+        lbNickBtn.textContent = '儲存中…';
+        const res = await QXF.Storage.updateStudentNickname(val);
+        if (res && res.ok) {
+          state.user.nickname = res.nickname || '';
+          toast(res.nickname
+            ? `🔒 已更新排行榜公開暱稱為「${res.nickname}」（僅顯示暱稱與班別，保障私隱）！`
+            : `🔒 已清除自訂暱稱，排行榜將顯示遮罩名「${res.displayName}」！`);
+          renderStudentHub(root);
+        } else {
+          lbNickBtn.disabled = false;
+          lbNickBtn.textContent = '💾 儲存公開暱稱';
+          toast((res && res.error) || '更新暱稱失敗，請重試。');
+        }
+      };
+      lbNickBtn.onclick = saveLbNick;
+      lbNickInp.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); saveLbNick(); } };
+    }
+
+    // ---- 榮譽狀＆專屬徽章殿堂事件 ----
+    const nickKey = myKey || 'guest';
+    const nickInput = document.getElementById('certNickInput');
+    const saveNickBtn = document.getElementById('btnSaveCertNick');
+    const hideClassNoChk = document.getElementById('chkHideClassNo');
+
+    const persistCertNick = (showFeedback) => {
+      if (!nickInput) return;
+      const val = nickInput.value.trim().slice(0, 20);
+      nickInput.value = val;
+      QXF.Storage.setCertNickname(nickKey, val);
+      if (hideClassNoChk && !isGuest) {
+        QXF.Storage.setCertHideClassNo(nickKey, hideClassNoChk.checked);
+      }
+      if (showFeedback) {
+        if (val) {
+          toast(`🔒 已儲存 IG 分享名稱「${val}」，預覽及下載榮譽狀／徽章卡時將顯示此名稱！`);
+        } else {
+          toast(isGuest ? '✨ 已重設為預設示範名稱（4T 示範同學）！' : '✨ 已重設為預設顯示真名！');
+        }
+      }
+    };
+
+    if (saveNickBtn) {
+      saveNickBtn.onclick = () => persistCertNick(true);
+    }
+    if (nickInput) {
+      nickInput.onkeydown = (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          persistCertNick(true);
+        }
+      };
+    }
+    if (hideClassNoChk && !isGuest) {
+      hideClassNoChk.onchange = () => {
+        QXF.Storage.setCertHideClassNo(nickKey, hideClassNoChk.checked);
+        toast(hideClassNoChk.checked ? '🙈 下載圖片將隱藏學號，保障私隱！' : '🪪 下載圖片將顯示完整班別及學號。');
+      };
+    }
+
+    const getShareDisplayName = () => {
+      const inp = document.getElementById('certNickInput');
+      const v = inp ? inp.value.trim() : QXF.Storage.getCertNickname(nickKey);
+      if (v) return v;
+      return isGuest ? '4T 示範同學' : (user.fullName || '奪星挑戰者');
+    };
+
+    const getShareClassLabel = () => {
+      if (isGuest) return '2026-2027 4T 班（預覽樣本）';
+      const chk = document.getElementById('chkHideClassNo');
+      const hideNo = chk ? chk.checked : QXF.Storage.getCertHideClassNo(nickKey);
+      if (hideNo || !user.classNo) {
+        return `${user.year} ${user.className} 班`;
+      }
+      return `${user.year} ${user.className} 班（${user.classNo}號）`;
+    };
+
+    root.querySelectorAll('.btn-open-cert').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!QXF.Honors) return;
+        const cert = honorsData.certificates.find((c) => c.id === btn.dataset.cid);
+        if (!cert) return;
+        const canDownload = !isGuest && cert.unlocked;
+        const displayName = getShareDisplayName();
+        const classLabel = getShareClassLabel();
+        openModal(
+          `${cert.icon} ${canDownload ? '專屬榮譽狀' : '預覽設計'}：${cert.title}（9:16）`,
+          `
+            <canvas id="modalCertCanvas" class="cert-preview-canvas"></canvas>
+            <div class="hint-panel mb-2" style="font-size:0.85rem;">
+              ${canDownload
+                ? '🎉 <strong>恭喜已解鎖此榮譽狀！</strong>點擊下方按鈕即可儲存高清 PNG（1080×1920），直接收藏或分享至 IG Story 打卡！'
+                : isGuest
+                  ? `👁️ <strong>訪客樣式預覽：</strong>以本校學生身份登入並達成「<strong>${escapeHtml(cert.requirement)}</strong>」，即可生成刻有你姓名與真實戰績的高清榮譽狀！`
+                  : `🔒 <strong>尚未解鎖預覽：</strong>達成「<strong>${escapeHtml(cert.requirement)}</strong>」即可解鎖下載此張專屬榮譽狀！`}
+            </div>
+            <div class="flex-between">
+              <button type="button" class="btn btn-outline btn-sm" id="btnCloseCertModal">關閉</button>
+              ${canDownload ? `<button type="button" class="btn btn-gold btn-sm" id="btnDownloadCert">📥 下載／分享 IG Story 榮譽狀</button>` : ''}
+            </div>
+          `
+        );
+        document.getElementById('btnCloseCertModal').onclick = () => closeModal();
+        const cv = document.getElementById('modalCertCanvas');
+        if (cv) {
+          const sampleMetrics = { xp: 1580, bestPct: 95, bestBlitzScore: 11, bestStreak: 7, attempts: 9, improvement: { bestDelta: 35 } };
+          await QXF.Honors.renderCertificateCanvas(cv, {
+            cert,
+            displayName,
+            classLabel,
+            metrics: isGuest ? sampleMetrics : honorsData.metrics,
+            unlockedBadgeCount: isGuest ? 10 : unlockedCount,
+            dateStr: todayHk,
+            previewTag: canDownload ? '' : (isGuest ? '訪客預覽' : '未解鎖預覽')
+          });
+        }
+        const dlBtn = document.getElementById('btnDownloadCert');
+        if (dlBtn) {
+          dlBtn.onclick = async () => {
+            const res = await QXF.Honors.downloadOrShareCanvas(
+              cv,
+              `強攻十二篇_${cert.title}_${displayName}.png`,
+              `強心法之強攻十二篇｜${cert.title}`
+            );
+            if (res === 'downloaded') toast('📥 榮譽狀已下載！歡迎收藏或分享到 IG Story！');
+            else if (res === 'shared') toast('🎉 已開啟分享選單！');
+          };
+        }
+      };
+    });
+
+    root.querySelectorAll('.btn-open-badge').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!QXF.Honors) return;
+        const badge = honorsData.badges.find((b) => b.id === btn.dataset.bid);
+        if (!badge) return;
+        const canDownload = !isGuest && badge.unlocked;
+        const displayName = getShareDisplayName();
+        const classLabel = getShareClassLabel();
+        openModal(
+          `${badge.icon} ${canDownload ? '專屬個人榮譽徽章卡' : '徽章設計預覽'}：【${badge.name}】`,
+          `
+            <canvas id="modalBadgeCanvas" class="badge-preview-canvas"></canvas>
+            <div class="hint-panel mb-2" style="font-size:0.85rem;">
+              ${canDownload
+                ? '🎉 <strong>恭喜解鎖此專屬徽章！</strong>高清 1:1 徽章卡（1080×1080）附有 Y K Cho 老師手繪「欣賞你 WELL DONE」印記，歡迎下載保存或分享！'
+                : isGuest
+                  ? `👁️ <strong>訪客樣式預覽：</strong>達成條件「<strong>${escapeHtml(badge.desc)}</strong>」即可解鎖此專屬個人徽章並設為金榜招牌配戴！`
+                  : `🔒 <strong>尚未解鎖預覽：</strong>達成條件「<strong>${escapeHtml(badge.desc)}</strong>」即可解鎖下載及配戴上榜！`}
+            </div>
+            <div class="flex-between">
+              <button type="button" class="btn btn-outline btn-sm" id="btnCloseBadgeModal">關閉</button>
+              ${canDownload ? `<button type="button" class="btn btn-gold btn-sm" id="btnDownloadBadge">📥 下載／分享 1:1 專屬徽章卡</button>` : ''}
+            </div>
+          `
+        );
+        document.getElementById('btnCloseBadgeModal').onclick = () => closeModal();
+        const cv = document.getElementById('modalBadgeCanvas');
+        if (cv) {
+          await QXF.Honors.renderBadgeCardCanvas(cv, {
+            badge,
+            displayName,
+            classLabel,
+            unlockedCount: isGuest ? 10 : unlockedCount,
+            previewTag: canDownload ? '' : (isGuest ? '訪客預覽' : '未解鎖預覽')
+          });
+        }
+        const dlBtn = document.getElementById('btnDownloadBadge');
+        if (dlBtn) {
+          dlBtn.onclick = async () => {
+            const res = await QXF.Honors.downloadOrShareCanvas(
+              cv,
+              `強攻十二篇_徽章_${badge.name}_${displayName}.png`,
+              `強心法之強攻十二篇｜解鎖【${badge.name}】徽章`
+            );
+            if (res === 'downloaded') toast('📥 專屬徽章卡已下載！');
+            else if (res === 'shared') toast('🎉 已開啟分享選單！');
+          };
+        }
+      };
+    });
+
+    root.querySelectorAll('.btn-equip-badge').forEach((btn) => {
+      btn.onclick = () => {
+        if (!myKey) return;
+        const bid = btn.dataset.bid;
+        if (equippedBadgeId === bid) {
+          QXF.Storage.setEquippedBadgeId(myKey, '');
+          toast('已取消配戴招牌徽章。');
+        } else {
+          QXF.Storage.setEquippedBadgeId(myKey, bid);
+          const b = QXF.Honors.getBadgeById(bid);
+          toast(`✨ 已配戴【${b ? b.icon + ' ' + b.name : bid}】，將即時展示於龍門金榜及頂部導覽列！`);
+        }
+        updateTopbar();
+        renderStudentHub(root);
+      };
+    });
+
+    // ---- 錯題重溫冊事件 ----
+    const reviewAllBtn = document.getElementById('btnReviewAllMistakes');
+    if (reviewAllBtn) reviewAllBtn.onclick = () => startMistakeReview(null);
+    root.querySelectorAll('.btn-review-passage-mistakes').forEach((btn) => {
+      btn.onclick = () => startMistakeReview(btn.dataset.pid);
+    });
+  }
+
+  function renderHonorsHallHtml(user, myKey, honorsData, equippedBadgeId, isGuest) {
+    const nickKey = myKey || 'guest';
+    const savedNick = QXF.Storage.getCertNickname(nickKey);
+    const hideClassNo = isGuest ? true : QXF.Storage.getCertHideClassNo(nickKey);
+    const certs = honorsData.certificates || [];
+    const badges = honorsData.badges || [];
+    const sealUrl = global.TEACHER_SEAL_DATA_URL || '';
+    const categories = [
+      { key: '實力成就', icon: '🏆', subtitle: '考驗篇章掌握與高分實力' },
+      { key: '毅力態度', icon: '🔥', subtitle: '表揚每日堅持、反覆進步與消滅錯題的學習態度' },
+      { key: '趣味彩蛋', icon: '🎯', subtitle: '挑戰極速快攻、滿分神筆與連勝火焰 Combo' }
+    ];
+
+    return `
+      <div class="honors-top-bar">
+        <div class="flex-gap" style="flex:1;min-width:240px;">
+          ${sealUrl ? `<img src="${sealUrl}" alt="老師手繪欣賞你印記" class="seal-mini-thumb" />` : ''}
+          <div>
+            <div style="font-size:1.18rem;font-weight:900;color:#f5c842;font-family:var(--font-serif);">📜 榮譽狀＆專屬個人榮譽徽章殿堂</div>
+            <div style="font-size:0.84rem;color:#cbd5e1;margin-top:3px;">
+              每張榮譽狀與 1:1 個人徽章卡均附 Y K Cho 老師手繪「欣賞你 WELL DONE」認證印記；${isGuest ? '訪客亦可即時點擊「👁️ 預覽設計」欣賞全套樣式並試改分享名稱！' : '隨時可預覽全部設計，解鎖後即可高清下載或分享至 IG Story！'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="privacy-nick-card mb-3">
+        <label for="certNickInput" class="privacy-nick-title">
+          🔒 <strong>IG 分享名稱設定（保障私隱）</strong>：可自由輸入暱稱、英文名或「班別＋姓氏」，下載圖片時將顯示此名稱。
+        </label>
+        <div class="privacy-nick-row">
+          <input
+            id="certNickInput"
+            class="input privacy-nick-input"
+            maxlength="20"
+            placeholder="${isGuest ? '4T 示範同學（可自由輸入暱稱試看）' : '留空顯示真名，或輸入暱稱、英文名、班別＋姓氏'}"
+            value="${escapeHtml(savedNick)}"
+          />
+          <button type="button" class="btn-save-nick" id="btnSaveCertNick">儲存名稱</button>
+        </div>
+        ${!isGuest ? `
+          <label class="privacy-hide-no-label">
+            <input type="checkbox" id="chkHideClassNo" ${hideClassNo ? 'checked' : ''} />
+            <span>🙈 圖片隱藏學號（只顯示「${escapeHtml(user.year)} ${escapeHtml(user.className)} 班」，不顯示「${escapeHtml(user.classNo)}號」，進一步保障私隱）</span>
+          </label>
+        ` : `
+          <div class="privacy-nick-note">💡 訪客模式亦可輸入任意名稱並按「儲存名稱」，立即於下方榮譽狀與徽章設計預覽中查看效果！</div>
+        `}
+      </div>
+
+      <div class="card mb-3">
+        <div class="flex-between mb-2">
+          <div>
+            <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.22rem;">📜 專屬個人榮譽狀（6 款 9:16 IG Story 高清設計）</h3>
+            <p class="text-muted" style="margin:4px 0 0;">達成里程碑即可領取師批認證榮譽狀；未解鎖或訪客亦可隨時點擊「👁️ 預覽設計」查看！</p>
+          </div>
+          <span class="badge badge-gold">已解鎖 ${honorsData.unlockedCertificates.length} / ${certs.length} 款</span>
+        </div>
+
+        <div class="cert-grid">
+          ${certs.map((c) => {
+            const p = c.palette;
+            const unlocked = !isGuest && c.unlocked;
+            return `
+              <div class="cert-card ${unlocked ? '' : 'locked'}" style="background:linear-gradient(145deg, ${p.bg1}, ${p.bg2});">
+                <div>
+                  <div class="flex-between">
+                    <span class="cert-tier-pill">${c.icon} ${escapeHtml(c.tier)}</span>
+                    <span class="badge" style="background:${unlocked ? '#f5c842' : 'rgba(255,255,255,0.18)'};color:${unlocked ? '#0c1228' : '#e2e8f0'};">
+                      ${unlocked ? '✅ 已解鎖' : isGuest ? '👁️ 可預覽' : '🔒 未解鎖'}
+                    </span>
+                  </div>
+                  <div class="cert-title">${escapeHtml(c.title)}</div>
+                  <div class="cert-sub">「${escapeHtml(c.subtitle)}」</div>
+                </div>
+                <div>
+                  <div class="cert-req mb-2">🎯 條件：${escapeHtml(c.requirement)}</div>
+                  <button type="button" class="btn ${unlocked ? 'btn-gold' : 'btn-outline'} btn-sm btn-open-cert" data-cid="${escapeHtml(c.id)}" style="width:100%;${unlocked ? '' : 'background:rgba(255,255,255,0.92);color:#0c1228;'}">
+                    ${unlocked ? '🏆 查看並下載／分享榮譽狀' : '👁️ 預覽榮譽狀設計'}
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="flex-between mb-1">
+          <div>
+            <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.22rem;">🏅 專屬個人榮譽徽章牆（共 ${badges.length} 枚・三大類別）</h3>
+            <p class="text-muted" style="margin:4px 0 0;">每枚徽章皆可點擊預覽／生成 1:1 專屬個人徽章卡；解鎖後更可按「✨ 配戴上榜」展示於龍門金榜姓名旁！</p>
+          </div>
+          <span class="badge badge-indigo">已收集 ${honorsData.unlockedBadges.length} / ${badges.length} 枚</span>
+        </div>
+
+        ${categories.map((cat) => {
+          const catBadges = badges.filter((b) => b.category === cat.key);
+          const catUnlocked = catBadges.filter((b) => !isGuest && b.unlocked).length;
+          return `
+            <div class="badge-cat-header">
+              <div>
+                <h4>${cat.icon} ${escapeHtml(cat.key)}徽章（${catUnlocked} / ${catBadges.length}）</h4>
+                <div class="text-muted" style="font-size:0.8rem;">${escapeHtml(cat.subtitle)}</div>
+              </div>
+            </div>
+            <div class="badge-grid">
+              ${catBadges.map((b) => {
+                const unlocked = !isGuest && b.unlocked;
+                const isEquipped = unlocked && equippedBadgeId === b.id;
+                return `
+                  <div class="badge-card ${unlocked ? 'unlocked' : 'locked'} ${isEquipped ? 'equipped' : ''}">
+                    <div class="badge-icon" style="${unlocked ? `box-shadow:0 0 0 3px ${b.color || '#f5c842'}33;` : ''}">${b.icon}</div>
+                    <div class="badge-name">${escapeHtml(b.name)}</div>
+                    <div class="badge-desc">${escapeHtml(b.desc)}</div>
+                    <div class="mt-2">
+                      ${isEquipped
+                        ? `<span class="equipped-tag">✨ 金榜配戴中</span>`
+                        : `<span class="badge ${unlocked ? 'badge-gold' : 'badge-muted'}">${unlocked ? '✅ 已解鎖' : isGuest ? '👁️ 可預覽' : '🔒 未解鎖'}</span>`}
+                    </div>
+                    <div class="badge-actions-row">
+                      <button type="button" class="btn ${unlocked ? 'btn-gold' : 'btn-outline'} btn-sm btn-open-badge" data-bid="${escapeHtml(b.id)}">
+                        ${unlocked ? '🎨 生成 1:1 專屬徽章卡' : '👁️ 預覽徽章設計'}
+                      </button>
+                      ${unlocked ? `
+                        <button type="button" class="btn ${isEquipped ? 'btn-outline' : 'btn-primary'} btn-sm btn-equip-badge" data-bid="${escapeHtml(b.id)}">
+                          ${isEquipped ? '取消配戴' : '✨ 設為金榜招牌配戴'}
+                        </button>
+                      ` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function renderMistakesTabHtml(mistakes, isGuest) {
+    const byPassage = new Map();
+    mistakes.forEach((m) => {
+      if (!byPassage.has(m.passageId)) {
+        byPassage.set(m.passageId, { passageId: m.passageId, passageTitle: m.passageTitle || m.passageId, items: [] });
+      }
+      byPassage.get(m.passageId).items.push(m);
+    });
+    const groups = Array.from(byPassage.values());
+
+    return `
+      <div class="card">
+        <div class="flex-between mb-3">
+          <div>
+            <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.25rem;">📕 個人錯題重溫冊（弱點掃描・一鍵消滅）</h3>
+            <p class="text-muted" style="margin:4px 0 0;">系統會自動收錄你在詞解、句譯、三項判斷及極速賽中曾失分的題目；只要重做答對滿分，該題便即時「消滅」，全清更可解鎖 <strong>【🎯 百錯歸零】</strong> 榮譽徽章！</p>
+          </div>
+          ${mistakes.length > 0 ? `<button type="button" class="btn btn-gold" id="btnReviewAllMistakes">⚔️ 一鍵消滅全部錯題（${mistakes.length} 題）</button>` : ''}
+        </div>
+
+        ${isGuest ? `<div class="hint-panel mb-2">🧭 訪客模式的錯題重溫冊暫存於本裝置瀏覽器中；登入本校學生帳號即可永久累積並解鎖「百錯歸零」徽章。</div>` : ''}
+
+        ${mistakes.length === 0 ? `
+          <div class="card-subtle" style="text-align:center;padding:32px 18px;">
+            <div style="font-size:2.4rem;">🎯✨</div>
+            <h4 class="text-serif" style="margin:8px 0 4px;color:var(--indigo-900);">目前沒有待重溫錯題！</h4>
+            <p class="text-muted" style="margin:0;">太棒了！繼續挑戰各篇練習或 60 秒極速賽，日後如有失分題目會自動幫你收錄在此處供考前補底。</p>
+          </div>
+        ` : `
+          ${groups.length > 1 ? `
+            <div class="flex-gap mb-3">
+              ${groups.map((g) => `
+                <button type="button" class="btn btn-outline btn-sm btn-review-passage-mistakes" data-pid="${escapeHtml(g.passageId)}">
+                  🎯 只攻克 ${escapeHtml(g.passageTitle)}（${g.items.length} 題）
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          <div>
+            ${mistakes.map((m) => `
+              <div class="mistake-card">
+                <div class="flex-between">
+                  <div class="flex-gap">
+                    <span class="badge badge-indigo">${escapeHtml(m.passageTitle)}</span>
+                    <span class="badge badge-muted">${escapeHtml(m.modeTitle || m.modeId)}</span>
+                  </div>
+                  <span class="badge badge-crimson">曾錯 ${m.wrongCount || 1} 次</span>
+                </div>
+                <div class="mistake-prompt">${escapeHtml(m.prompt)}</div>
+                <div class="text-muted" style="font-size:0.82rem;">
+                  上次作答：${escapeHtml(String(m.lastStudentDisplay || '（未答對）').slice(0, 80))}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  function renderLeaderboardTabHtml(user, myAnonId, isGuest) {
+    const scopeBtns = `
+      <div class="flex-gap">
+        <button type="button" class="btn btn-sm ${state.lbScope === 'all' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="all">👑 個人總榜</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'weekly' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="weekly">📅 本週新星榜</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'improvement' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="improvement">📈 進步之星榜</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'streak' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="streak">🔥 連續打卡榜</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'class' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="class">⚔️ 班際爭霸</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'blitz' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="blitz">⚡ 60秒極速榜</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'exam' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="exam">🏆 跨篇大考榜</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'yueyang' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="yueyang">🏯 岳陽樓記</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'lunyu' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="lunyu">📜 論仁論孝</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'lianpo' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="lianpo">🛡️ 廉頗藺相如</button>
+      </div>
+    `;
+
+    const nickEditorHtml = !isGuest ? `
+      <div class="lb-nick-bar mb-3">
+        <div class="lb-nick-head">
+          🔒 <strong>排行榜私隱保護（去識別化顯示）</strong>：金榜只公開自訂暱稱（未設定者顯示遮罩名如 <code>${escapeHtml(user.maskedName || 'XX心')}</code>）與班別，絕不公開真實全名、學號及電郵。
+        </div>
+        <div class="privacy-nick-row mt-1">
+          <input id="lbNickInput" class="input privacy-nick-input" maxlength="16" placeholder="輸入你的金榜專屬暱稱（留空則顯示遮罩名）" value="${escapeHtml(user.nickname || '')}" />
+          <button type="button" class="btn-save-nick" id="btnSaveLbNick">💾 儲存公開暱稱</button>
+        </div>
+      </div>
+    ` : `
+      <div class="lb-nick-bar mb-3">
+        <div class="lb-nick-head">
+          🔒 <strong>私隱保護金榜</strong>：為保障同學私隱，排行榜僅顯示學生自訂暱稱或遮罩名（如 <code>XX心</code>）及班別，不公開真實姓名與電郵。
+        </div>
+      </div>
+    `;
+
+    if (state.lbScope === 'improvement') {
+      const impList = QXF.Storage.getImprovementLeaderboard();
+      return `
+        <div class="card">
+          ${nickEditorHtml}
+          <div class="flex-between mb-3">
+            <div>
+              <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.25rem;">📈 進步之星榜（超越昨天的自己！）</h3>
+              <p class="text-muted" style="margin:4px 0 0;">表揚同一篇章反覆溫習並顯著提升的同學！（首場有效作答須達 20% 或以上，並於同篇至少完成 2 場挑戰。）</p>
+            </div>
+            ${scopeBtns}
+          </div>
+
+          ${impList.length === 0 ? `<p class="text-muted" style="text-align:center;padding:28px 0;">暫時未有同學達成同篇進步紀錄！快重溫一篇曾做過的篇章，只要分數比第一次更高即刻登上「進步之星榜」！📈</p>` : impList.map((row, i) => {
+            const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
+            const isMe = Boolean(myAnonId && row.anonId === myAnonId);
+            return `
+              <div class="rank-row ${isMe ? 'is-me' : ''}">
+                <div class="rank-medal">${medal}</div>
+                <div class="rank-info">
+                  <div class="rank-name">
+                    ${escapeHtml(row.displayName)}
+                    <span class="badge badge-gold">${row.rankIcon} ${escapeHtml(row.rankTitle)}</span>
+                    ${isMe ? `<span class="badge badge-indigo">我</span>` : ''}
+                  </div>
+                  <div class="rank-sub">${escapeHtml(row.className)} 班 ・ 突破篇章：<strong>${escapeHtml(row.passageTitle)}</strong>（由 ${row.baselineAcc}% ➔ <strong>${row.bestAcc}%</strong>，共戰 ${row.attemptsOnPassage} 場）</div>
+                </div>
+                <div><span class="imp-delta-pill">📈 +${row.delta}%</span></div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    if (state.lbScope === 'streak') {
+      const stList = QXF.Storage.getStreakLeaderboard();
+      return `
+        <div class="card">
+          ${nickEditorHtml}
+          <div class="flex-between mb-3">
+            <div>
+              <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.25rem;">🔥 連續打卡榜（Streak・香港時間）</h3>
+              <p class="text-muted" style="margin:4px 0 0;">每天花 2 分鐘完成「🎯 今日強心 5 題」或任何一場練習即可延續打卡火焰，累積 3 天即解鎖【🔥 拾薪為燭】及「恆心進步特別狀」！</p>
+            </div>
+            ${scopeBtns}
+          </div>
+
+          ${stList.length === 0 ? `<p class="text-muted" style="text-align:center;padding:28px 0;">打卡榜虛位以待！今天就來完成首場溫習，點亮你的第一把打卡火焰！🔥</p>` : stList.map((row, i) => {
+            const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
+            const isMe = Boolean(myAnonId && row.anonId === myAnonId);
+            return `
+              <div class="rank-row ${isMe ? 'is-me' : ''}">
+                <div class="rank-medal">${medal}</div>
+                <div class="rank-info">
+                  <div class="rank-name">
+                    ${escapeHtml(row.displayName)}
+                    <span class="badge ${row.activeToday ? 'badge-jade' : 'badge-muted'}">${row.activeToday ? '✅ 今日已打卡' : '⏳ 今日待打卡'}</span>
+                    ${isMe ? `<span class="badge badge-indigo">我</span>` : ''}
+                  </div>
+                  <div class="rank-sub">${escapeHtml(row.className)} 班 ・ 🏅 歷史最長連勝：<strong>${row.bestStreak} 天</strong> ・ 累計溫習 ${row.activeDays} 天 ・ ${row.rankIcon} ${escapeHtml(row.rankTitle)}</div>
+                </div>
+                <div><span class="streak-fire-pill">🔥 ${row.currentStreak} 天</span></div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    if (state.lbScope === 'class') {
+      const classList = QXF.Storage.getClassLeaderboard();
+      const maxClassXp = classList.length ? Math.max(1, classList[0].totalXp) : 1;
+      return `
+        <div class="card">
+          ${nickEditorHtml}
+          <div class="flex-between mb-3">
+            <div>
+              <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.25rem;">⚔️ 班際龍虎爭霸榜（為班爭光！）</h3>
+              <p class="text-muted" style="margin:4px 0 0;">全班同學累積的每一分功名積分都會注入班級總戰力，哪一班稱霸高中級？</p>
+            </div>
+            ${scopeBtns}
+          </div>
+
+          ${classList.length === 0 ? `<p class="text-muted" style="text-align:center;padding:28px 0;">暫時未有班級上榜，快為你所屬班別打響頭炮！🚀</p>` : classList.map((c, idx) => {
+            const medal = idx === 0 ? '🥇 霸主' : idx === 1 ? '🥈 亞軍' : idx === 2 ? '🥉 季軍' : `#${idx + 1}`;
+            const barW = Math.max(8, Math.round((c.totalXp / maxClassXp) * 100));
+            return `
+              <div class="class-war-card">
+                <div class="class-war-head">
+                  <span style="font-size:1.08rem;color:var(--indigo-950);">${medal} ｜ ${escapeHtml(c.className)} 班</span>
+                  <span style="font-size:1.12rem;color:var(--gold);">${c.totalXp} 總戰力分</span>
+                </div>
+                <div class="class-war-track"><div class="class-war-fill" style="width:${barW}%;"></div></div>
+                <div class="flex-between text-muted mt-2" style="font-size:0.83rem;">
+                  <span>👥 參戰人數：<strong>${c.activeStudents} 人</strong> ｜ 完成 ${c.attempts} 場 ｜ 平均準確率 ${c.avgAccuracy}%</span>
+                  <span>👑 本班領袖：<strong>${escapeHtml(c.topStudent.name)}</strong>（${c.topStudent.xp} 分）</span>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    const list = QXF.Storage.getLeaderboard(state.lbScope);
+    const top3 = list.slice(0, 3);
+    const scoreDisplay = (row) => {
+      if (state.lbScope === 'blitz') return `${row.bestBlitzScore} 題（🔥${row.bestStreak}連）`;
+      if (state.lbScope === 'exam') return `最高 ${row.bestExamAcc}%`;
+      return `${row.totalPoints} 分`;
+    };
+    const isWeekly = state.lbScope === 'weekly';
+    const weekStart = QXF.Storage.getLeaderboardWeekStart();
+
+    return `
+      <div class="card">
+        ${nickEditorHtml}
+        <div class="flex-between mb-2">
+          <div>
+            <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.25rem;">${isWeekly ? `📅 本週新星榜（由 ${escapeHtml(weekStart)} 起計）` : '🏆 龍門金榜（以登榜為榮）'}</h3>
+            <p class="text-muted" style="margin:4px 0 0;">${isWeekly ? '每星期一香港時間 00:00 自動重新計分，每週皆有機會衝上三甲奪冠！' : '高準確率、火焰連勝 Combo、60 秒極速賽（需達 70% 且 ≥3 題）與跨篇大考皆可搶佔三甲獎台！'}</p>
+          </div>
+          ${scopeBtns}
+        </div>
+
+        ${list.length === 0 ? `<p class="text-muted" style="text-align:center;padding:28px 0;">${isWeekly ? '本週新星榜尚未開張！立即完成一場挑戰，成為本週首位題名強者！📅' : '金榜虛位以待！馬上完成首場練習或 60 秒極速賽，成為首位題名狀元的強者！👑'}</p>` : `
+          <div class="podium-grid">
+            ${[1, 0, 2].map((idx) => {
+              const r = top3[idx];
+              if (!r) return `<div></div>`;
+              const cls = idx === 0 ? 'gold' : idx === 1 ? 'silver' : 'bronze';
+              const medal = idx === 0 ? '🥇 狀元位' : idx === 1 ? '🥈 榜眼位' : '🥉 探花位';
+              return `
+                <div class="podium-card ${cls}">
+                  <div class="podium-medal">${medal}</div>
+                  <div class="podium-name">${escapeHtml(r.displayName)}</div>
+                  <div class="podium-meta">${escapeHtml(r.className)} 班 ・ ${r.rankIcon} ${escapeHtml(r.rankTitle)}</div>
+                  <div class="podium-score">${scoreDisplay(r)}</div>
+                  <div class="podium-meta">完成 ${r.attempts} 場 ・ 均準 ${r.avgAcc}%</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <div>
+            ${list.map((row, i) => {
+              const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
+              const isMe = Boolean(myAnonId && row.anonId === myAnonId);
+              return `
+                <div class="rank-row ${isMe ? 'is-me' : ''}">
+                  <div class="rank-medal">${medal}</div>
+                  <div class="rank-info">
+                    <div class="rank-name">
+                      ${escapeHtml(row.displayName)}
+                      <span class="badge badge-gold">${row.rankIcon} ${escapeHtml(row.rankTitle)}</span>
+                      ${isMe ? `<span class="badge badge-indigo">我</span>` : ''}
+                    </div>
+                    <div class="rank-sub">${escapeHtml(row.className)} 班 ・ 完成 ${row.attempts} 場 ・ 平均準確率 ${row.avgAcc}%${row.currentStreak ? ` ・ 🔥 連打 ${row.currentStreak} 天` : ''}</div>
+                  </div>
+                  <div class="rank-xp">${scoreDisplay(row)}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 第三層（學生）：單篇練習模式選擇
+  // =========================================================================
+  function renderPassageHub(root) {
+    const passage = QXF.DATA[state.selectedPassageId];
+    if (!passage) { navigate('passage-select', false); return; }
+    const groups = ['一、詞解', '二、句譯', '三、內容分析或整理', '四、實戰挑戰'];
+
+    root.innerHTML = `
+      <div class="card mb-3" style="border-top:5px solid var(--indigo);">
+        <div class="flex-between">
+          <div>
+            <span class="badge badge-indigo">第三層・闖關模式選擇</span>
+            <h2 class="text-serif" style="margin:6px 0 4px;color:var(--indigo-900);font-size:1.55rem;">${escapeHtml(passage.title)}（${escapeHtml(passage.author)}）</h2>
+            <p class="text-muted" style="margin:0;">${escapeHtml(passage.studyTool.overview)}</p>
+          </div>
+          <div class="flex-gap">
+            <button type="button" class="btn btn-gold" id="btnOpenStudyTool">📚 四合一精讀翻卡與結構圖</button>
+          </div>
+        </div>
+      </div>
+
+      ${groups.map((grp) => {
+        const items = MODE_META.filter((m) => m.group === grp);
+        return `
+          <section class="mt-3">
+            <h3 class="text-serif mb-2" style="color:var(--indigo-900);font-size:1.1rem;">${escapeHtml(grp)}</h3>
+            <div class="grid-3">
+              ${items.map((m) => {
+                const count = (passage.questions[m.id] || []).length;
+                return `
+                  <button type="button" class="mode-card start-mode-btn" data-mode="${escapeHtml(m.id)}">
+                    <div class="flex-between">
+                      <span style="font-size:1.45rem;">${m.icon}</span>
+                      <span class="badge badge-indigo">${count} 題隨機</span>
+                    </div>
+                    <div class="mode-title">${escapeHtml(m.title)}</div>
+                    <div class="mode-sub">${escapeHtml(m.desc)}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </section>
+        `;
+      }).join('')}
+    `;
+
+    document.getElementById('btnOpenStudyTool').onclick = () => {
+      state.studyTab = 'text';
+      state.flippedCards = new Set();
+      navigate('study-tool');
+    };
+    document.querySelectorAll('.start-mode-btn').forEach((btn) => {
+      btn.onclick = () => startQuizSession(passage.id, btn.dataset.mode);
+    });
+  }
+
+  // =========================================================================
+  // 四合一精讀工具箱（文白對照、互動字詞翻卡、字詞表、SVG 結構圖）
+  // =========================================================================
+  function renderStudyTool(root) {
+    const passage = QXF.DATA[state.selectedPassageId];
+    if (!passage) return;
+    const tool = passage.studyTool;
+
+    root.innerHTML = `
+      <div class="card mb-3">
+        <div class="flex-between">
+          <div>
+            <span class="badge badge-gold">四合一溫習工具箱</span>
+            <h2 class="text-serif" style="margin:6px 0 0;color:var(--indigo-900);">${escapeHtml(passage.title)} — 課文精讀寶典</h2>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btnBackToModes">🎮 前往揀選闖關模式</button>
+        </div>
+
+        <div class="tabs mt-3">
+          <button type="button" class="tab-btn ${state.studyTab === 'text' ? 'active' : ''}" data-stab="text">📖 文白並排對照</button>
+          <button type="button" class="tab-btn ${state.studyTab === 'flashcards' ? 'active' : ''}" data-stab="flashcards">🃏 互動字詞翻卡（${tool.glossary.length} 張）</button>
+          <button type="button" class="tab-btn ${state.studyTab === 'glossary' ? 'active' : ''}" data-stab="glossary">📑 重點字詞總表</button>
+          <button type="button" class="tab-btn ${state.studyTab === 'diagram' ? 'active' : ''}" data-stab="diagram">🗺️ 文章結構圖解</button>
+        </div>
+
+        <div id="studyPaneContent">
+          ${state.studyTab === 'text' ? tool.paragraphs.map((p) => `
+            <div class="mb-3">
+              <div class="flex-between mb-1">
+                <strong style="color:var(--indigo-900);">第 ${p.no} 部分／段落</strong>
+                <span class="badge badge-jade">段旨：${escapeHtml(p.gist)}</span>
+              </div>
+              <div class="parallel-card">
+                <div class="parallel-classical"><strong>【文言原文】</strong>\n${escapeHtml(p.text)}</div>
+                <div class="parallel-modern"><strong style="color:var(--jade);">【白話語譯】</strong>\n${escapeHtml(p.translation)}</div>
+              </div>
+            </div>
+          `).join('') : ''}
+
+          ${state.studyTab === 'flashcards' ? `
+            <div class="flex-between mb-2">
+              <span class="text-muted">點選任一張字詞卡即可翻面查看 HKDSE 標準語譯，考驗自己記熟了多少！</span>
+              <div class="flex-gap">
+                <button type="button" class="btn btn-outline btn-sm" id="btnFlipAllOpen">全部翻開</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnFlipAllClose">全部蓋上</button>
+              </div>
+            </div>
+            <div class="flashcard-grid">
+              ${tool.glossary.map((g, idx) => {
+                const flipped = state.flippedCards.has(idx);
+                return `
+                  <button type="button" class="flashcard ${flipped ? 'flipped' : ''}" data-fc-idx="${idx}">
+                    <div>
+                      <div class="fc-word">「${escapeHtml(g.word)}」</div>
+                      <div class="fc-quote">${escapeHtml(g.quote)}</div>
+                      ${flipped ? `<div class="fc-meaning">✨ 語譯：${escapeHtml(g.meaning)}</div>` : ''}
+                    </div>
+                    <div class="fc-hint">${flipped ? '👆 點擊蓋回卡片' : '👆 點擊翻面看語譯'}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
+
+          ${state.studyTab === 'glossary' ? `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>字詞</th><th>原文例句</th><th>HKDSE 標準語譯</th></tr></thead>
+                <tbody>
+                  ${tool.glossary.map((g) => `
+                    <tr>
+                      <td><strong style="color:var(--cinnabar);font-size:1.05rem;">${escapeHtml(g.word)}</strong></td>
+                      <td class="text-serif">${escapeHtml(g.quote)}</td>
+                      <td><strong>${escapeHtml(g.meaning)}</strong></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : ''}
+
+          ${state.studyTab === 'diagram' ? `
+            <div class="mt-2">${tool.diagramSvg}</div>
+            <p class="text-muted mt-2" style="text-align:center;">溫習完結構圖後，立即點擊右上角前往挑戰「填表模式」或「60 秒極速強攻賽」！</p>
+          ` : ''}
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btnBackToModes').onclick = () => navigate('passage-hub');
+    document.querySelectorAll('[data-stab]').forEach((btn) => {
+      btn.onclick = () => { state.studyTab = btn.dataset.stab; renderStudyTool(root); };
+    });
+    document.querySelectorAll('[data-fc-idx]').forEach((btn) => {
+      btn.onclick = () => {
+        const idx = Number(btn.dataset.fcIdx);
+        if (state.flippedCards.has(idx)) state.flippedCards.delete(idx);
+        else state.flippedCards.add(idx);
+        renderStudyTool(root);
+      };
+    });
+    const openAll = document.getElementById('btnFlipAllOpen');
+    if (openAll) openAll.onclick = () => { tool.glossary.forEach((_, i) => state.flippedCards.add(i)); renderStudyTool(root); };
+    const closeAll = document.getElementById('btnFlipAllClose');
+    if (closeAll) closeAll.onclick = () => { state.flippedCards.clear(); renderStudyTool(root); };
+  }
+
+  // =========================================================================
+  // 隨機洗牌核心 + 單篇模式 / 跨篇大考 / 今日強心 5 題 / 60 秒極速強攻賽
+  // =========================================================================
+  function shuffleArray(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = copy[i]; copy[i] = copy[j]; copy[j] = tmp;
+    }
+    return copy;
+  }
+
+  function seededShuffle(arr, seedStr) {
+    let seed = 0;
+    for (let i = 0; i < seedStr.length; i++) seed = (seed * 31 + seedStr.charCodeAt(i)) >>> 0;
+    const rand = () => {
+      seed = (1664525 * seed + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      const tmp = copy[i]; copy[i] = copy[j]; copy[j] = tmp;
+    }
+    return copy;
+  }
+
+  // 記錄各練習上一次出現的題目次序與選擇題選項次序，確保每次重玩皆不同
+  const lastQuestionOrderMap = new Map();
+  const lastOptionOrderMap = new Map();
+
+  function shuffleAvoidingRepeat(arr, key, getSignature) {
+    if (!Array.isArray(arr) || arr.length <= 1) return (arr || []).slice();
+    const prevSig = key ? lastQuestionOrderMap.get(key) : null;
+    let mixed = shuffleArray(arr);
+    if (prevSig) {
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const sig = getSignature(mixed);
+        if (sig !== prevSig) break;
+        mixed = shuffleArray(arr);
+      }
+    }
+    if (key) lastQuestionOrderMap.set(key, getSignature(mixed));
+    return mixed;
+  }
+
+  function randomizeSingleQuestion(orig, passageTag) {
+    const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+    const q = JSON.parse(JSON.stringify(orig));
+    if (passageTag) q._passageTag = passageTag;
+    if (q.prompt) {
+      q.prompt = q.prompt.replace(/【綜合題\s*\d+・/g, '【綜合測驗・');
+    }
+    if (q.type === 'mc' && Array.isArray(q.options)) {
+      const tagged = q.options.map((opt, idx) => ({
+        origIdx: idx,
+        body: String(opt).replace(/^[A-F]\.\s*/, ''),
+        isCorrect: idx === q.answerIndex
+      }));
+      const prevOptSig = q.id ? lastOptionOrderMap.get(q.id) : null;
+      let mixed = shuffleArray(tagged);
+      if (prevOptSig && tagged.length > 1) {
+        for (let attempt = 0; attempt < 12; attempt++) {
+          const sig = mixed.map((item) => item.origIdx).join(',');
+          if (sig !== prevOptSig) break;
+          mixed = shuffleArray(tagged);
+        }
+      }
+      if (q.id) lastOptionOrderMap.set(q.id, mixed.map((item) => item.origIdx).join(','));
+      q.options = mixed.map((item, idx) => `${LETTERS[idx] || idx + 1}. ${item.body}`);
+      q.answerIndex = mixed.findIndex((item) => item.isCorrect);
+    }
+    if (q.type === 'match' && Array.isArray(q.pairs) && q.pairs.length > 1) {
+      q.pairs = shuffleArray(q.pairs);
+    }
+    return q;
+  }
+
+  function prepareRandomizedQuestions(rawList, sessionKey) {
+    const ordered = shuffleAvoidingRepeat(rawList, sessionKey, (list) => list.map((q) => q.id || q.prompt).join('|'));
+    return ordered.map((q) => randomizeSingleQuestion(q));
+  }
+
+  function launchQuizWithList({ passageId, passageTitle, modeId, modeTitle, questions, xpMultiplier = 1, bonusXp = 0 }) {
+    state.quiz = {
+      passageId,
+      passageTitle,
+      modeId,
+      modeTitle,
+      questions,
+      xpMultiplier,
+      bonusXp,
+      currentIndex: 0,
+      results: [],
+      totalScore: 0,
+      maxTotalScore: questions.reduce((acc, q) => acc + Number(q.maxScore || 1), 0),
+      streak: 0,
+      bestStreak: 0,
+      startedAt: Date.now(),
+      elapsedSec: 0,
+      finished: false,
+      currentGraded: null,
+      showStepHint: false,
+      showContentHint: false,
+      draftMc: -1,
+      draftJudge: [],
+      matchState: null
+    };
+    initMatchStateIfNeeded();
+    navigate('quiz');
+    startQuizTimer();
+  }
+
+  function startQuizSession(passageId, modeId) {
+    const passage = QXF.DATA[passageId];
+    const meta = MODE_META.find((m) => m.id === modeId);
+    const rawList = (passage && passage.questions[modeId]) || [];
+    if (!rawList.length) { toast('此模式暫未有題目。'); return; }
+    launchQuizWithList({
+      passageId,
+      passageTitle: passage.title,
+      modeId,
+      modeTitle: meta ? meta.title : modeId,
+      questions: prepareRandomizedQuestions(rawList, `${passageId}:${modeId}`),
+      xpMultiplier: modeId === 'comprehensive' ? 1.15 : 1
+    });
+  }
+
+  // ---- 跨篇 DSE 綜合大考（1.25x 功名積分，涵蓋全部已開放篇章）----
+  function startCrossExam() {
+    const yy = QXF.DATA.yueyang.questions;
+    const ly = QXF.DATA.lunyu.questions;
+    const lp = QXF.DATA.lianpo ? QXF.DATA.lianpo.questions : null;
+    const pick = (arr, n, tag, pid) => shuffleArray(arr || []).slice(0, n).map((q) => {
+      const rq = randomizeSingleQuestion(q, tag);
+      if (pid && QXF.DATA[pid]) {
+        rq._passageId = pid;
+        rq._passageTitle = QXF.DATA[pid].title;
+      }
+      return rq;
+    });
+
+    const combined = lp ? [
+      ...pick(yy['vocab-mc'], 1, '🏯 《岳陽樓記》', 'yueyang'),
+      ...pick(ly['vocab-mc'], 1, '📜 《論仁、論孝、論君子》', 'lunyu'),
+      ...pick(lp['vocab-mc'], 1, '🛡️ 《廉頗藺相如列傳》', 'lianpo'),
+      ...pick(yy['trans-mc'], 1, '🏯 《岳陽樓記》', 'yueyang'),
+      ...pick(ly['trans-mc'], 1, '📜 《論仁、論孝、論君子》', 'lunyu'),
+      ...pick(lp['trans-mc'], 1, '🛡️ 《廉頗藺相如列傳》', 'lianpo'),
+      ...pick(yy['analysis-mc'], 1, '🏯 《岳陽樓記》', 'yueyang'),
+      ...pick(ly['analysis-mc'], 1, '📜 《論仁、論孝、論君子》', 'lunyu'),
+      ...pick(lp['analysis-mc'], 1, '🛡️ 《廉頗藺相如列傳》', 'lianpo'),
+      ...pick(shuffleArray([
+        ...(yy['analysis-fill'] || []).map((q) => Object.assign({}, q, { _t: '🏯 《岳陽樓記》', _passageId: 'yueyang', _passageTitle: QXF.DATA.yueyang.title })),
+        ...(ly['short-answer'] || []).map((q) => Object.assign({}, q, { _t: '📜 《論仁、論孝、論君子》', _passageId: 'lunyu', _passageTitle: QXF.DATA.lunyu.title })),
+        ...(lp['short-answer'] || []).map((q) => Object.assign({}, q, { _t: '🛡️ 《廉頗藺相如列傳》', _passageId: 'lianpo', _passageTitle: QXF.DATA.lianpo.title }))
+      ]), 1).map((q) => randomizeSingleQuestion(q, q._t))
+    ] : [
+      ...pick(yy['vocab-mc'], 2, '🏯 《岳陽樓記》'),
+      ...pick(ly['vocab-mc'], 2, '📜 《論仁、論孝、論君子》'),
+      ...pick(yy['trans-mc'], 1, '🏯 《岳陽樓記》'),
+      ...pick(ly['trans-mc'], 1, '📜 《論仁、論孝、論君子》'),
+      ...pick(yy['analysis-mc'], 1, '🏯 《岳陽樓記》'),
+      ...pick(ly['analysis-mc'], 1, '📜 《論仁、論孝、論君子》'),
+      ...pick(yy['analysis-fill'], 1, '🏯 《岳陽樓記》'),
+      ...pick(ly['short-answer'], 1, '📜 《論仁、論孝、論君子》')
+    ];
+
+    const pool = shuffleAvoidingRepeat(combined, 'cross:exam', (list) => list.map((q) => q.id).join('|'));
+
+    launchQuizWithList({
+      passageId: 'cross',
+      passageTitle: '🏆 跨篇 DSE 綜合大考',
+      modeId: 'cross-exam',
+      modeTitle: '跨篇 10 題實戰（1.25× 積分）',
+      questions: pool,
+      xpMultiplier: 1.25
+    });
+  }
+
+  // ---- 今日強心 5 題（每日跨篇快閃打卡任務，香港時間，每次題序與選項皆重新洗牌）----
+  function startDailyChallenge() {
+    const todayStr = QXF.Honors ? QXF.Honors.getHkDateStr() : new Date().toISOString().slice(0, 10);
+    const activePassages = [
+      { id: 'yueyang', tag: '🏯 《岳陽樓記》' },
+      { id: 'lunyu', tag: '📜 《論仁、論孝、論君子》' },
+      { id: 'lianpo', tag: '🛡️ 《廉頗藺相如列傳》' }
+    ];
+    const allFast = [];
+    activePassages.forEach(({ id, tag }) => {
+      const p = QXF.DATA[id];
+      if (!p) return;
+      ['vocab-mc', 'trans-mc', 'analysis-mc'].forEach((mid) => {
+        (p.questions[mid] || []).forEach((q) => {
+          allFast.push(Object.assign({}, q, { _tag: tag, _passageId: id, _passageTitle: p.title, _modeId: mid }));
+        });
+      });
+    });
+    const dailyFive = seededShuffle(allFast, todayStr).slice(0, 5);
+    const picked = shuffleAvoidingRepeat(dailyFive, `daily:${todayStr}`, (list) => list.map((q) => q.id).join('|'))
+      .map((q) => randomizeSingleQuestion(q, q._tag));
+    const alreadyDone = QXF.Storage.hasCompletedDailyToday(state.user);
+
+    launchQuizWithList({
+      passageId: 'daily',
+      passageTitle: `🎯 今日強心 5 題（${todayStr}）`,
+      modeId: 'daily-challenge',
+      modeTitle: alreadyDone ? '每日重溫' : '每日首勝（+50 XP 獎勵）',
+      questions: picked,
+      xpMultiplier: 1,
+      bonusXp: alreadyDone ? 0 : 50
+    });
+  }
+
+  // ---- 錯題重溫冊：根據題號從題庫還原題目並重新隨機洗牌 ----
+  function findOriginalQuestionById(qId) {
+    const pids = Object.keys(QXF.DATA || {});
+    for (let i = 0; i < pids.length; i++) {
+      const p = QXF.DATA[pids[i]];
+      if (!p || !p.questions) continue;
+      const mids = Object.keys(p.questions);
+      for (let j = 0; j < mids.length; j++) {
+        const found = (p.questions[mids[j]] || []).find((q) => q.id === qId);
+        if (found) {
+          return { question: found, passageId: pids[i], passageTitle: p.title, modeId: mids[j] };
+        }
+      }
+    }
+    return null;
+  }
+
+  function startMistakeReview(filterPassageId) {
+    const user = state.user || { role: 'guest', fullName: '訪客' };
+    let list = QXF.Storage.getMistakes(user);
+    if (filterPassageId) list = list.filter((m) => m.passageId === filterPassageId);
+    const resolved = [];
+    list.forEach((m) => {
+      const hit = findOriginalQuestionById(m.qId);
+      if (hit) {
+        const qCopy = Object.assign({}, hit.question, {
+          _passageId: hit.passageId,
+          _passageTitle: hit.passageTitle,
+          _modeId: hit.modeId
+        });
+        resolved.push(qCopy);
+      }
+    });
+    if (!resolved.length) {
+      toast('目前沒有待重溫的錯題！');
+      return;
+    }
+    const questions = prepareRandomizedQuestions(resolved, `mistake:${filterPassageId || 'all'}`)
+      .map((q) => {
+        if (q._passageTitle) q._passageTag = `📕 錯題攻克・${q._passageTitle}`;
+        return q;
+      });
+    launchQuizWithList({
+      passageId: filterPassageId || 'mistakes',
+      passageTitle: '📕 錯題重溫冊',
+      modeId: 'mistake-review',
+      modeTitle: filterPassageId ? '單篇錯題消滅戰' : '全科錯題消滅戰（答對即清）',
+      questions,
+      xpMultiplier: 1.1
+    });
+  }
+
+  // ---- 60 秒極速強攻賽（街機模式）----
+  function buildBlitzDeck() {
+    const deck = [];
+    const tagMap = {
+      yueyang: '🏯 《岳陽樓記》',
+      lunyu: '📜 《論仁、論孝、論君子》',
+      lianpo: '🛡️ 《廉頗藺相如列傳》'
+    };
+    ['yueyang', 'lunyu', 'lianpo'].forEach((pid) => {
+      const p = QXF.DATA[pid];
+      if (!p) return;
+      const tag = tagMap[pid] || p.title;
+      ['vocab-mc', 'trans-mc', 'analysis-mc', 'comprehensive'].forEach((mid) => {
+        (p.questions[mid] || []).forEach((q) => {
+          if (q.type === 'mc') {
+            const rq = randomizeSingleQuestion(q, tag);
+            rq._passageId = pid;
+            rq._passageTitle = p.title;
+            rq._modeId = mid;
+            deck.push(rq);
+          }
+        });
+      });
+    });
+    return shuffleAvoidingRepeat(deck, 'blitz:deck', (list) => list.slice(0, 5).map((q) => q.id).join('|'));
+  }
+
+  function startBlitzChallenge() {
+    const deck = buildBlitzDeck();
+    if (!deck.length) { toast('題庫準備中！'); return; }
+    state.blitz = {
+      deck,
+      idx: 0,
+      timeLeft: 60,
+      correct: 0,
+      answered: 0,
+      mistakes: 0,
+      maxMistakes: 3, // 三面軍令：錯 3 題收兵
+      streak: 0,
+      maxStreak: 0,
+      comboPoints: 0,
+      readLocked: true,       // 0.8 秒讀題鎖
+      penaltyLocked: false,   // 答錯鎖 2.5 秒
+      penaltyAnswerText: '',
+      endedByFlags: false,
+      lastFlash: null,
+      results: [],
+      startedAt: Date.now(),
+      finished: false
+    };
+    navigate('blitz');
+    stopTimers();
+    timerInterval = setInterval(() => {
+      if (!state.blitz || state.blitz.finished) return;
+      state.blitz.timeLeft = Math.max(0, state.blitz.timeLeft - 1);
+      const el = document.getElementById('blitzTimerNum');
+      if (el) {
+        el.textContent = `⏱️ ${state.blitz.timeLeft}s`;
+        if (state.blitz.timeLeft <= 10) el.classList.add('urgent');
+      }
+      if (state.blitz.timeLeft <= 0) finishBlitz();
+    }, 1000);
+    armBlitzReadLock();
+  }
+
+  function armBlitzReadLock() {
+    const bz = state.blitz;
+    if (!bz || bz.finished) return;
+    bz.readLocked = true;
+    if (blitzLockTimeout) clearTimeout(blitzLockTimeout);
+    blitzLockTimeout = setTimeout(() => {
+      if (!state.blitz || state.blitz.finished || state.blitz.penaltyLocked) return;
+      state.blitz.readLocked = false;
+      const root = document.getElementById('appRoot');
+      if (root && state.view === 'blitz') {
+        root.querySelectorAll('.blitz-opt').forEach((b) => {
+          b.disabled = false;
+          b.classList.remove('locked-read');
+        });
+        const pill = document.getElementById('blitzLockPill');
+        if (pill) pill.classList.add('hidden');
+      }
+    }, 800);
+  }
+
+  function getComboMultiplier(streak) {
+    if (streak >= 8) return 2.0;
+    if (streak >= 5) return 1.5;
+    if (streak >= 3) return 1.2;
+    return 1.0;
+  }
+
+  function renderBlitz(root) {
+    const bz = state.blitz;
+    if (!bz) { navigate('passage-select', false); return; }
+    if (bz.idx >= bz.deck.length) {
+      bz.deck = bz.deck.concat(buildBlitzDeck());
+    }
+    const q = bz.deck[bz.idx];
+    const mult = getComboMultiplier(bz.streak);
+    const remainFlags = Math.max(0, bz.maxMistakes - bz.mistakes);
+    const flagsHtml = Array.from({ length: bz.maxMistakes }, (_, i) =>
+      i < remainFlags
+        ? `<span class="blitz-flag active" title="剩餘軍令">🚩</span>`
+        : `<span class="blitz-flag broken" title="已折損軍令">✖️</span>`
+    ).join('');
+    const isLocked = bz.readLocked || bz.penaltyLocked;
+
+    root.innerHTML = `
+      <div class="blitz-header-bar">
+        <div class="flex-gap">
+          <button type="button" class="btn btn-sm" id="btnBlitzQuit" style="background:rgba(255,255,255,0.2);color:#fff;">← 結束</button>
+          <div>
+            <div style="font-size:1.1rem;font-weight:900;">⚡ 60 秒極速強攻賽（護榜防盲撳）</div>
+            <div style="font-size:0.78rem;opacity:0.92;">0.8 秒讀題鎖・答錯鎖 2.5 秒扣 3 秒・三面軍令（錯 3 題收兵）・準確率 ≥ 70% 且答對 ≥ 3 題入榜</div>
+          </div>
+        </div>
+        <div class="flex-gap">
+          <span class="blitz-flag-bar" title="三面軍令：錯 3 題即時收兵">軍令 ${flagsHtml}</span>
+          <span class="arena-pill" style="font-size:0.86rem;">✅ 答對：${bz.correct} 題</span>
+          <span class="arena-pill" style="font-size:0.86rem;">⚡ 積分：${bz.comboPoints}</span>
+          ${bz.streak >= 2 ? `<span class="combo-pill">🔥 ${bz.streak} 連勝（${mult}×）</span>` : ''}
+          <div id="blitzTimerNum" class="blitz-timer-big ${bz.timeLeft <= 10 ? 'urgent' : ''}">⏱️ ${bz.timeLeft}s</div>
+        </div>
+      </div>
+
+      ${bz.lastFlash ? `<div class="blitz-flash ${bz.lastFlash.ok ? 'ok' : 'bad'}">${escapeHtml(bz.lastFlash.text)}</div>` : ''}
+
+      <div class="question-box">
+        <div class="flex-between mb-1">
+          <span class="badge badge-indigo">${escapeHtml(q._passageTag || '十二篇精選')}</span>
+          <div class="flex-gap">
+            <span id="blitzLockPill" class="blitz-lock-pill ${bz.readLocked && !bz.penaltyLocked ? '' : 'hidden'}">👀 閱題鎖 0.8s…</span>
+            ${bz.penaltyLocked ? `<span class="blitz-lock-pill penalty">⏳ 答錯懲罰鎖 2.5s（扣 3 秒・請先核對正解）</span>` : ''}
+            <span class="badge badge-gold">第 ${bz.answered + 1} 題</span>
+          </div>
+        </div>
+        <div class="question-stem">${escapeHtml(q.prompt)}</div>
+        <div class="option-list">
+          ${q.options.map((opt, i) => `
+            <button type="button" class="option-btn blitz-opt ${bz.readLocked && !bz.penaltyLocked ? 'locked-read' : ''} ${bz.penaltyLocked && i === q.answerIndex ? 'correct' : ''} ${bz.penaltyLocked ? 'locked-penalty' : ''}" data-idx="${i}" ${isLocked ? 'disabled' : ''}>
+              <span>${escapeHtml(opt)}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btnBlitzQuit').onclick = () => finishBlitz();
+    root.querySelectorAll('.blitz-opt').forEach((btn) => {
+      btn.onclick = () => {
+        if (bz.finished || bz.readLocked || bz.penaltyLocked) return;
+        const chosenIdx = Number(btn.dataset.idx);
+        const ok = chosenIdx === q.answerIndex;
+        bz.answered += 1;
+        bz.results.push({
+          questionId: q.id,
+          prompt: q.prompt,
+          score: ok ? 1 : 0,
+          maxScore: 1,
+          studentAnswer: q.options[chosenIdx]
+        });
+
+        if (ok) {
+          bz.correct += 1;
+          bz.streak += 1;
+          if (bz.streak > bz.maxStreak) bz.maxStreak = bz.streak;
+          const m = getComboMultiplier(bz.streak);
+          const gain = Math.round(20 * m);
+          bz.comboPoints += gain;
+          bz.lastFlash = {
+            ok: true,
+            text: `✅ 正確！+${gain} 分${bz.streak >= 3 ? ` 🔥 ${bz.streak} 連勝（${m}× 加乘）勢如破竹！` : ' 繼續快攻！'}`
+          };
+          bz.idx += 1;
+          bz.readLocked = true;
+          renderBlitz(root);
+          armBlitzReadLock();
+        } else {
+          bz.streak = 0;
+          bz.mistakes += 1;
+          bz.timeLeft = Math.max(0, bz.timeLeft - 3); // 答錯扣 3 秒
+          const timerEl = document.getElementById('blitzTimerNum');
+          if (timerEl) {
+            timerEl.textContent = `⏱️ ${bz.timeLeft}s`;
+            if (bz.timeLeft <= 10) timerEl.classList.add('urgent');
+          }
+          if (q.id && q._passageId) {
+            QXF.Storage.recordMistake(state.user, {
+              qId: q.id,
+              passageId: q._passageId,
+              passageTitle: q._passageTitle || '指定篇章',
+              modeId: q._modeId || 'blitz-60',
+              modeTitle: '60 秒極速強攻賽',
+              prompt: q.prompt,
+              lastStudentDisplay: q.options[chosenIdx],
+              modelDisplay: q.options[q.answerIndex]
+            });
+          }
+
+          const outOfFlags = bz.mistakes >= bz.maxMistakes;
+          bz.penaltyLocked = true;
+          bz.lastFlash = {
+            ok: false,
+            text: outOfFlags
+              ? `🚩 三面軍令耗盡・鳴金收兵！正解：${q.options[q.answerIndex]}`
+              : `❌ 答錯（扣 3 秒・鎖定閱題 2.5 秒・剩餘 ${bz.maxMistakes - bz.mistakes} 面軍令）｜正解：${q.options[q.answerIndex]}`
+          };
+          renderBlitz(root);
+
+          if (blitzLockTimeout) clearTimeout(blitzLockTimeout);
+          if (outOfFlags || bz.timeLeft <= 0) {
+            bz.endedByFlags = outOfFlags;
+            blitzLockTimeout = setTimeout(() => finishBlitz(), outOfFlags ? 1400 : 800);
+          } else {
+            // 答錯鎖 2.5 秒強制閱題
+            blitzLockTimeout = setTimeout(() => {
+              if (!state.blitz || state.blitz.finished) return;
+              state.blitz.penaltyLocked = false;
+              if (state.blitz.timeLeft <= 0) { finishBlitz(); return; }
+              state.blitz.idx += 1;
+              state.blitz.readLocked = true;
+              renderBlitz(document.getElementById('appRoot'));
+              armBlitzReadLock();
+            }, 2500);
+          }
+        }
+      };
+    });
+  }
+
+  async function finishBlitz() {
+    const bz = state.blitz;
+    if (!bz || bz.finished) return;
+    stopTimers();
+    bz.finished = true;
+    const durationSec = Math.max(1, Math.min(60, Math.floor((Date.now() - bz.startedAt) / 1000)));
+    const accuracy = bz.answered > 0 ? Math.round((bz.correct / bz.answered) * 100) : 0;
+    let qualified = accuracy >= 70 && bz.correct >= 3;
+    let rawPoints = qualified ? (bz.comboPoints + (bz.maxStreak >= 5 ? 30 : 0)) : 0;
+    let pointsEarned = rawPoints;
+    let dailyCapReached = false;
+
+    const user = state.user || { role: 'guest', id: 'guest-local', fullName: '訪客' };
+    const uKey = user.role === 'student' ? QXF.Storage.getStudentKey(user) : '';
+    const beforeRecs = user.role === 'student' ? QXF.Storage.getStudentRecords(user) : [];
+    const beforeHonors = user.role === 'student' && QXF.Honors
+      ? QXF.Honors.evaluateHonors(beforeRecs, { clearedMistakesAll: QXF.Storage.hasClearedAllMistakes(uKey) })
+      : { unlockedBadges: [], unlockedCertificates: [] };
+    const beforeBadges = beforeHonors.unlockedBadges.map((b) => b.id);
+    const beforeCerts = beforeHonors.unlockedCertificates.map((c) => c.id);
+    const prevRank = user.role === 'student'
+      ? QXF.Storage.getRankInfo(beforeRecs.reduce((s, r) => s + Number(r.pointsEarned || 0), 0)).current.id
+      : null;
+
+    if (user.role === 'student' && bz.answered > 0) {
+      const saveRes = await QXF.Storage.addRecord({
+        studentId: user.id,
+        year: user.year,
+        className: user.className,
+        classNo: user.classNo,
+        fullName: user.fullName,
+        role: 'student',
+        passageId: 'blitz',
+        passageTitle: '⚡ 60 秒極速強攻賽',
+        modeId: 'blitz-60',
+        modeTitle: `60 秒極速快攻（🔥最高 ${bz.maxStreak} 連勝${bz.endedByFlags ? '・三軍令止步' : ''}）`,
+        score: bz.correct,
+        maxScore: Math.max(bz.answered, 1),
+        accuracy,
+        maxStreak: bz.maxStreak,
+        durationSec,
+        pointsEarned: rawPoints,
+        details: bz.results
+      });
+      if (saveRes && saveRes.ok) {
+        qualified = saveRes.qualified !== false;
+        dailyCapReached = Boolean(saveRes.dailyCapReached);
+        if (saveRes.record) pointsEarned = Number(saveRes.record.pointsEarned || 0);
+      }
+    }
+
+    const afterRecs = user.role === 'student' ? QXF.Storage.getStudentRecords(user) : [];
+    const afterHonors = user.role === 'student' && QXF.Honors
+      ? QXF.Honors.evaluateHonors(afterRecs, { clearedMistakesAll: QXF.Storage.hasClearedAllMistakes(uKey) })
+      : { unlockedBadges: [], unlockedCertificates: [] };
+    const newBadges = afterHonors.unlockedBadges.filter((b) => !beforeBadges.includes(b.id));
+    const newCerts = afterHonors.unlockedCertificates.filter((c) => !beforeCerts.includes(c.id));
+    const newRankInfo = user.role === 'student'
+      ? QXF.Storage.getRankInfo(afterRecs.reduce((s, r) => s + Number(r.pointsEarned || 0), 0))
+      : null;
+    const leveledUp = newRankInfo && prevRank && newRankInfo.current.id !== prevRank ? newRankInfo.current : null;
+
+    state.quiz = {
+      isBlitz: true,
+      passageId: 'blitz',
+      passageTitle: '⚡ 60 秒極速強攻賽',
+      modeId: 'blitz-60',
+      modeTitle: '跨篇極速搶分賽',
+      totalScore: bz.correct,
+      maxTotalScore: bz.answered,
+      bestStreak: bz.maxStreak,
+      elapsedSec: durationSec,
+      results: bz.results,
+      finished: true,
+      summaryStats: {
+        accuracy,
+        pointsEarned,
+        qualified,
+        dailyCapReached,
+        endedByFlags: bz.endedByFlags,
+        mistakes: bz.mistakes,
+        blitzTodayCount: QXF.Storage.getBlitzTodayCount(),
+        newBadges,
+        newCerts,
+        leveledUp
+      }
+    };
+
+    if ((qualified && bz.correct >= 5) || newBadges.length > 0 || newCerts.length > 0 || leveledUp) launchConfetti();
+    navigate('quiz-summary', false);
+  }
+
+  function initMatchStateIfNeeded() {
+    const q = state.quiz && state.quiz.questions[state.quiz.currentIndex];
+    if (!q || q.type !== 'match') {
+      if (state.quiz) state.quiz.matchState = null;
+      return;
+    }
+    const lefts = shuffleArray(q.pairs.map((p, i) => ({ idx: i, text: p.left })));
+    const rights = shuffleArray(q.pairs.map((p, i) => ({ idx: i, text: p.right })));
+    state.quiz.matchState = { lefts, rights, selectedLeft: null, selectedRight: null, matchedIndices: [], mistakes: 0 };
+  }
+
+  // =========================================================================
+  // 逐題作答與即時批改介面
+  // =========================================================================
+  function renderQuiz(root) {
+    const quiz = state.quiz;
+    if (!quiz) { navigate('passage-select', false); return; }
+    const q = quiz.questions[quiz.currentIndex];
+    const progressPct = Math.round(((quiz.currentIndex + (quiz.currentGraded ? 1 : 0)) / quiz.questions.length) * 100);
+    const needsTextInput = ['fill', 'quote', 'translation', 'table', 'short', 'long'].includes(q.type);
+    const mult = getComboMultiplier(quiz.streak);
+
+    root.innerHTML = `
+      <div class="quiz-hud">
+        <div>
+          <strong style="color:var(--indigo-900);">${escapeHtml(quiz.passageTitle)} ・ ${escapeHtml(quiz.modeTitle)}</strong>
+          <div class="text-muted" style="font-size:0.82rem;">逐題即時批改・第 ${quiz.currentIndex + 1} / ${quiz.questions.length} 題</div>
+        </div>
+        <div class="hud-metrics">
+          <span class="badge badge-indigo" id="quizTimerDisplay">⏱ ${formatDuration(quiz.elapsedSec)}</span>
+          <span class="badge badge-jade">得分：${quiz.totalScore} / ${quiz.maxTotalScore}</span>
+          ${quiz.streak >= 2 ? `<span class="combo-pill">🔥 ${quiz.streak} 連勝${mult > 1 ? ` (${mult}×)` : ''}</span>` : ''}
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" style="width:${progressPct}%;"></div>
+        </div>
+      </div>
+
+      <div class="question-box">
+        <div class="flex-between">
+          <div class="flex-gap">
+            <span class="badge badge-indigo">第 ${quiz.currentIndex + 1} 題（滿分 ${q.maxScore} 分）</span>
+            ${q._passageTag ? `<span class="badge badge-gold">${escapeHtml(q._passageTag)}</span>` : ''}
+          </div>
+          <span class="text-muted" style="font-size:0.82rem;">
+            ${q.type === 'quote' ? 'DSE 原文摘錄題（錯／缺／增字扣 1 分）' : q.type === 'long' ? 'DSE 分品評分題' : ''}
+          </span>
+        </div>
+
+        <div class="question-stem">${escapeHtml(q.prompt)}</div>
+
+        ${needsTextInput && !quiz.currentGraded ? `
+          <div class="hint-toolbar">
+            ${q.stepHint ? `<button type="button" class="btn btn-outline btn-sm" id="btnToggleStepHint">💡 拆題步驟提示 (Hint)</button>` : ''}
+            ${q.contentHint ? `<button type="button" class="btn btn-outline btn-sm" id="btnToggleContentHint">📝 作答內容提示</button>` : ''}
+          </div>
+          ${quiz.showStepHint && q.stepHint ? `
+            <div class="hint-panel">
+              <h4>💡 拆題步驟提示 (Hint)</h4>
+              <div style="white-space:pre-line;">${escapeHtml(q.stepHint)}</div>
+            </div>
+          ` : ''}
+          ${quiz.showContentHint && q.contentHint ? `
+            <div class="hint-panel content-hint">
+              <h4>📝 作答內容提示</h4>
+              <div style="white-space:pre-line;">${escapeHtml(q.contentHint)}</div>
+            </div>
+          ` : ''}
+        ` : ''}
+
+        <div id="questionInteractiveArea">${renderQuestionBody(q, quiz)}</div>
+
+        ${!quiz.currentGraded && q.type !== 'match' ? `
+          <div class="mt-3 flex-between">
+            <button type="button" class="btn btn-ghost btn-sm" id="btnQuitQuiz">離開本次練習</button>
+            <button type="button" class="btn btn-primary" id="btnSubmitAnswer">提交答案並即時批改 ✓</button>
+          </div>
+        ` : ''}
+
+        ${quiz.currentGraded ? renderFeedbackCard(quiz.currentGraded, quiz.currentIndex === quiz.questions.length - 1) : ''}
+      </div>
+    `;
+
+    bindQuizEvents(q, quiz);
+  }
+
+  function renderQuestionBody(q, quiz) {
+    const locked = Boolean(quiz.currentGraded);
+
+    if (q.type === 'mc') {
+      return `
+        <div class="option-list">
+          ${q.options.map((opt, idx) => {
+            let cls = 'option-btn';
+            if (locked) {
+              if (idx === q.answerIndex) cls += ' correct';
+              else if (idx === quiz.draftMc) cls += ' wrong';
+            } else if (idx === quiz.draftMc) cls += ' selected';
+            return `<button type="button" class="${cls}" data-mc-idx="${idx}" ${locked ? 'disabled' : ''}><span>${escapeHtml(opt)}</span></button>`;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    if (q.type === 'judge3') {
+      return `
+        <div class="table-wrap">
+          <table class="dse-table">
+            <thead><tr><th>陳述內容</th><th style="min-width:230px;">你的判斷</th></tr></thead>
+            <tbody>
+              ${q.subItems.map((item, sIdx) => `
+                <tr>
+                  <td>${escapeHtml(item.text)}</td>
+                  <td>
+                    <div class="judge-radios">
+                      ${q.choices.map((ch) => {
+                        const active = quiz.draftJudge[sIdx] === ch.key;
+                        return `<button type="button" class="judge-pill ${active ? 'active' : ''}" data-j-row="${sIdx}" data-j-key="${escapeHtml(ch.key)}" ${locked ? 'disabled' : ''}>${escapeHtml(ch.key)}. ${escapeHtml(ch.label)}</button>`;
+                      }).join('')}
+                    </div>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    if (q.type === 'match') {
+      const ms = quiz.matchState;
+      return `
+        <p class="text-muted" style="margin-top:0;">點選左方字詞，再點選右方對應語譯完成配對（已配對 ${ms.matchedIndices.length} / ${q.pairs.length} 組，失誤 ${ms.mistakes} 次）。</p>
+        <div class="match-grid">
+          <div class="match-col">
+            ${ms.lefts.map((item) => {
+              const matched = ms.matchedIndices.includes(item.idx);
+              const selected = ms.selectedLeft === item.idx;
+              return `<button type="button" class="match-item ${matched ? 'matched' : selected ? 'selected' : ''}" data-match-left="${item.idx}" ${matched || locked ? 'disabled' : ''}>${matched ? '✅ ' : ''}${escapeHtml(item.text)}</button>`;
+            }).join('')}
+          </div>
+          <div class="match-col">
+            ${ms.rights.map((item) => {
+              const matched = ms.matchedIndices.includes(item.idx);
+              const selected = ms.selectedRight === item.idx;
+              return `<button type="button" class="match-item ${matched ? 'matched' : selected ? 'selected' : ''}" data-match-right="${item.idx}" ${matched || locked ? 'disabled' : ''}>${matched ? '✅ ' : ''}${escapeHtml(item.text)}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (q.type === 'fill' || q.type === 'quote') {
+      const val = locked ? (quiz.currentGraded.studentDisplay === '（未作答）' ? '' : quiz.currentGraded.studentDisplay) : '';
+      return `
+        <div class="form-group">
+          <label class="form-label" for="textAnswerInput">${q.type === 'quote' ? '請於下方填寫完整課文原句（繁體字）：' : '請於下方輸入答案：'}</label>
+          <input class="input" id="textAnswerInput" type="text" placeholder="在此輸入答案……" value="${escapeHtml(val)}" ${locked ? 'disabled' : ''} />
+        </div>
+      `;
+    }
+
+    if (q.type === 'translation' || q.type === 'short' || q.type === 'long') {
+      const val = locked ? (quiz.currentGraded.studentDisplay === '（未作答）' ? '' : quiz.currentGraded.studentDisplay) : '';
+      const minH = q.type === 'long' ? '150px' : '110px';
+      return `
+        <div class="form-group">
+          <label class="form-label" for="textAnswerInput">請於下方寫出完整答案（建議條理分明、扣緊關鍵詞）：</label>
+          <textarea class="textarea" id="textAnswerInput" style="min-height:${minH};" placeholder="在此輸入你的作答內容……" ${locked ? 'disabled' : ''}>${escapeHtml(val)}</textarea>
+        </div>
+      `;
+    }
+
+    if (q.type === 'table') {
+      return `
+        <div class="table-wrap">
+          <table class="dse-table">
+            <thead><tr>${q.columns.map((c) => `<th>${escapeHtml(c)}</th>`).join('')}</tr></thead>
+            <tbody>
+              ${q.rows.map((row) => `
+                <tr>
+                  <th style="width:22%;">${escapeHtml(row.rowHeader)}</th>
+                  ${row.cells.map((cell) => `
+                    <td ${cell.colSpan ? `colspan="${cell.colSpan}"` : ''}>
+                      ${cell.fixedText
+                        ? `<div>${escapeHtml(cell.fixedText)}</div>`
+                        : `<textarea class="textarea table-cell-input" data-cell-key="${escapeHtml(cell.key)}" style="min-height:76px;font-size:0.9rem;" placeholder="${escapeHtml(cell.placeholder || '請填寫……')}" ${locked ? 'disabled' : ''}>${escapeHtml((quiz.draftTable && quiz.draftTable[cell.key]) || '')}</textarea>`
+                      }
+                    </td>
+                  `).join('')}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+    return '';
+  }
+
+  function renderFeedbackCard(fb, isLast) {
+    return `
+      <div class="feedback-card ${fb.tier}">
+        <div class="feedback-score-row">
+          <div>
+            <strong style="font-size:1.05rem;">👩‍🏫 老師即時批改</strong>
+            <div style="margin-top:4px;">${escapeHtml(fb.praise)}</div>
+          </div>
+          <div class="feedback-score" style="color:${fb.tier === 'good' ? 'var(--jade)' : fb.tier === 'mid' ? 'var(--gold)' : 'var(--cinnabar)'};">
+            得分：${fb.score} / ${fb.maxScore} 分
+          </div>
+        </div>
+
+        <div class="feedback-grid">
+          <div class="compare-box"><strong>📌 你的答案</strong>${escapeHtml(fb.studentDisplay)}</div>
+          <div class="compare-box"><strong>📖 評分參考／滿分答案舉隅</strong>${escapeHtml(fb.modelDisplay)}</div>
+        </div>
+
+        ${fb.hitPoints && fb.hitPoints.length ? `
+          <div class="mt-2" style="font-size:0.9rem;color:#065f46;">
+            <strong>✅ 得分重點與值得讚賞之處：</strong>
+            <ul style="margin:4px 0 0 18px;padding:0;">${fb.hitPoints.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}</ul>
+          </div>
+        ` : ''}
+
+        ${fb.missedPoints && fb.missedPoints.length ? `
+          <div class="mt-2" style="font-size:0.9rem;color:#991b1b;">
+            <strong>🛠️ 有待改善之處：</strong>
+            <ul style="margin:4px 0 0 18px;padding:0;">${fb.missedPoints.map((m) => `<li>${escapeHtml(m)}</li>`).join('')}</ul>
+          </div>
+        ` : ''}
+
+        ${fb.learningPoint ? `
+          <div class="mt-2" style="background:rgba(255,255,255,0.75);padding:10px 12px;border-radius:10px;font-size:0.89rem;white-space:pre-line;">
+            <strong style="color:var(--indigo-900);">💡 學習重點：</strong>${escapeHtml(fb.learningPoint)}
+          </div>
+        ` : ''}
+
+        <div class="mt-3" style="text-align:right;">
+          <button type="button" class="btn btn-gold" id="btnNextQuestion">
+            ${isLast ? '🏆 完成挑戰，查看奪星總結 ➔' : '繼續下一題 ➔'}
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindQuizEvents(q, quiz) {
+    const stepBtn = document.getElementById('btnToggleStepHint');
+    if (stepBtn) stepBtn.onclick = () => { quiz.showStepHint = !quiz.showStepHint; renderQuiz(document.getElementById('appRoot')); };
+    const contentBtn = document.getElementById('btnToggleContentHint');
+    if (contentBtn) contentBtn.onclick = () => { quiz.showContentHint = !quiz.showContentHint; renderQuiz(document.getElementById('appRoot')); };
+    const quitBtn = document.getElementById('btnQuitQuiz');
+    if (quitBtn) quitBtn.onclick = () => {
+      stopTimers();
+      state.quiz = null;
+      navigate(state.selectedPassageId ? 'passage-hub' : 'passage-select');
+    };
+
+    if (q.type === 'mc' && !quiz.currentGraded) {
+      document.querySelectorAll('[data-mc-idx]').forEach((btn) => {
+        btn.onclick = () => { quiz.draftMc = Number(btn.dataset.mcIdx); renderQuiz(document.getElementById('appRoot')); };
+      });
+    }
+    if (q.type === 'judge3' && !quiz.currentGraded) {
+      document.querySelectorAll('[data-j-row]').forEach((btn) => {
+        btn.onclick = () => { quiz.draftJudge[Number(btn.dataset.jRow)] = btn.dataset.jKey; renderQuiz(document.getElementById('appRoot')); };
+      });
+    }
+    if (q.type === 'match' && !quiz.currentGraded) {
+      const ms = quiz.matchState;
+      const checkMatchPair = () => {
+        if (ms.selectedLeft !== null && ms.selectedRight !== null) {
+          if (ms.selectedLeft === ms.selectedRight) {
+            ms.matchedIndices.push(ms.selectedLeft);
+            ms.selectedLeft = null; ms.selectedRight = null;
+            toast('✨ 配對成功！');
+            if (ms.matchedIndices.length === q.pairs.length) {
+              finalizeQuestion({ matchedCount: ms.matchedIndices.length, mistakes: ms.mistakes });
+              return;
+            }
+          } else {
+            ms.mistakes += 1; ms.selectedLeft = null; ms.selectedRight = null;
+            toast('這組配對不吻合，再試一次！');
+          }
+        }
+        renderQuiz(document.getElementById('appRoot'));
+      };
+      document.querySelectorAll('[data-match-left]').forEach((btn) => { btn.onclick = () => { ms.selectedLeft = Number(btn.dataset.matchLeft); checkMatchPair(); }; });
+      document.querySelectorAll('[data-match-right]').forEach((btn) => { btn.onclick = () => { ms.selectedRight = Number(btn.dataset.matchRight); checkMatchPair(); }; });
+    }
+
+    const submitBtn = document.getElementById('btnSubmitAnswer');
+    if (submitBtn) {
+      submitBtn.onclick = () => {
+        let response = null;
+        if (q.type === 'mc') {
+          if (quiz.draftMc < 0) { toast('請先揀選一個選項！'); return; }
+          response = quiz.draftMc;
+        } else if (q.type === 'judge3') {
+          if (quiz.draftJudge.filter(Boolean).length < q.subItems.length) { toast('請完成所有判斷小題後再提交！'); return; }
+          response = quiz.draftJudge.slice();
+        } else if (q.type === 'table') {
+          const map = {};
+          document.querySelectorAll('.table-cell-input').forEach((ta) => { map[ta.dataset.cellKey] = ta.value; });
+          quiz.draftTable = map;
+          response = map;
+        } else {
+          const inputEl = document.getElementById('textAnswerInput');
+          response = inputEl ? inputEl.value : '';
+        }
+        finalizeQuestion(response);
+      };
+    }
+
+    const nextBtn = document.getElementById('btnNextQuestion');
+    if (nextBtn) {
+      nextBtn.onclick = () => {
+        if (quiz.currentIndex < quiz.questions.length - 1) {
+          quiz.currentIndex += 1;
+          quiz.currentGraded = null;
+          quiz.showStepHint = false;
+          quiz.showContentHint = false;
+          quiz.draftMc = -1;
+          quiz.draftJudge = [];
+          quiz.draftTable = {};
+          initMatchStateIfNeeded();
+          renderQuiz(document.getElementById('appRoot'));
+        } else {
+          finishQuizSession();
+        }
+      };
+    }
+
+    function finalizeQuestion(response) {
+      const fb = QXF.Grader.grade(q, response);
+      quiz.currentGraded = fb;
+      quiz.totalScore = Math.round((quiz.totalScore + fb.score) * 10) / 10;
+      const reviewableTypes = ['mc', 'fill', 'judge3', 'quote', 'translation'];
+      if (fb.isCorrect) {
+        quiz.streak += 1;
+        if (quiz.streak > quiz.bestStreak) quiz.bestStreak = quiz.streak;
+        if (q.id) {
+          const res = QXF.Storage.resolveMistake(state.user, q.id);
+          if (res.justClearedAll) {
+            launchConfetti();
+            toast('🎉 太厲害！所有錯題已全部消滅，解鎖【🎯 百錯歸零】榮譽徽章！');
+          } else if (quiz.modeId === 'mistake-review') {
+            toast('✅ 錯題已消滅！');
+          }
+        }
+      } else {
+        quiz.streak = 0;
+        if (q.id && reviewableTypes.includes(q.type)) {
+          const realPid = q._passageId || (QXF.DATA[quiz.passageId] ? quiz.passageId : '');
+          const realPTitle = q._passageTitle || (realPid && QXF.DATA[realPid] ? QXF.DATA[realPid].title : quiz.passageTitle);
+          if (realPid) {
+            QXF.Storage.recordMistake(state.user, {
+              qId: q.id,
+              passageId: realPid,
+              passageTitle: realPTitle,
+              modeId: q._modeId || quiz.modeId,
+              modeTitle: quiz.modeTitle,
+              prompt: q.prompt,
+              lastStudentDisplay: fb.studentDisplay,
+              modelDisplay: fb.modelDisplay
+            });
+          }
+        }
+      }
+      quiz.results.push({
+        questionId: q.id,
+        prompt: q.prompt,
+        score: fb.score,
+        maxScore: fb.maxScore,
+        studentAnswer: fb.studentDisplay
+      });
+      renderQuiz(document.getElementById('appRoot'));
+    }
+  }
+
+  async function finishQuizSession() {
+    stopTimers();
+    const quiz = state.quiz;
+    quiz.finished = true;
+    quiz.elapsedSec = Math.max(1, Math.floor((Date.now() - quiz.startedAt) / 1000));
+    const accuracy = quiz.maxTotalScore > 0 ? Math.round((quiz.totalScore / quiz.maxTotalScore) * 100) : 0;
+    const basePts = quiz.totalScore * 12 + (accuracy >= 85 ? 40 : accuracy >= 70 ? 20 : 10) + quiz.bestStreak * 8;
+    let pointsEarned = Math.round(basePts * (quiz.xpMultiplier || 1) + (quiz.bonusXp || 0));
+
+    const user = state.user || { role: 'guest', id: 'guest-local', fullName: '訪客' };
+    const uKey = user.role === 'student' ? QXF.Storage.getStudentKey(user) : '';
+    const beforeRecs = user.role === 'student' ? QXF.Storage.getStudentRecords(user) : [];
+    const beforeHonors = user.role === 'student' && QXF.Honors
+      ? QXF.Honors.evaluateHonors(beforeRecs, { clearedMistakesAll: QXF.Storage.hasClearedAllMistakes(uKey) })
+      : { unlockedBadges: [], unlockedCertificates: [] };
+    const beforeBadges = beforeHonors.unlockedBadges.map((b) => b.id);
+    const beforeCerts = beforeHonors.unlockedCertificates.map((c) => c.id);
+    const prevRank = user.role === 'student'
+      ? QXF.Storage.getRankInfo(beforeRecs.reduce((s, r) => s + Number(r.pointsEarned || 0), 0)).current.id
+      : null;
+
+    if (user.role === 'student') {
+      const saveRes = await QXF.Storage.addRecord({
+        studentId: user.id,
+        year: user.year,
+        className: user.className,
+        classNo: user.classNo,
+        fullName: user.fullName,
+        role: 'student',
+        passageId: quiz.passageId,
+        passageTitle: quiz.passageTitle,
+        modeId: quiz.modeId,
+        modeTitle: quiz.modeTitle,
+        score: quiz.totalScore,
+        maxScore: quiz.maxTotalScore,
+        accuracy,
+        maxStreak: quiz.bestStreak,
+        durationSec: quiz.elapsedSec,
+        pointsEarned,
+        details: quiz.results
+      });
+      if (saveRes && saveRes.ok && saveRes.record) {
+        pointsEarned = Number(saveRes.record.pointsEarned || 0);
+      }
+    }
+
+    const afterRecs = user.role === 'student' ? QXF.Storage.getStudentRecords(user) : [];
+    const afterHonors = user.role === 'student' && QXF.Honors
+      ? QXF.Honors.evaluateHonors(afterRecs, { clearedMistakesAll: QXF.Storage.hasClearedAllMistakes(uKey) })
+      : { unlockedBadges: [], unlockedCertificates: [] };
+    const newBadges = afterHonors.unlockedBadges.filter((b) => !beforeBadges.includes(b.id));
+    const newCerts = afterHonors.unlockedCertificates.filter((c) => !beforeCerts.includes(c.id));
+    const newRankInfo = user.role === 'student'
+      ? QXF.Storage.getRankInfo(afterRecs.reduce((s, r) => s + Number(r.pointsEarned || 0), 0))
+      : null;
+    const leveledUp = newRankInfo && prevRank && newRankInfo.current.id !== prevRank ? newRankInfo.current : null;
+
+    quiz.summaryStats = { accuracy, pointsEarned, newBadges, newCerts, leveledUp };
+    if (accuracy >= 70 || newBadges.length > 0 || newCerts.length > 0 || leveledUp) launchConfetti();
+    navigate('quiz-summary', false);
+  }
+
+  function renderQuizSummary(root) {
+    const quiz = state.quiz;
+    if (!quiz || !quiz.summaryStats) { navigate('passage-select', false); return; }
+    const {
+      accuracy,
+      pointsEarned,
+      qualified = true,
+      dailyCapReached = false,
+      endedByFlags = false,
+      newBadges = [],
+      newCerts = [],
+      leveledUp
+    } = quiz.summaryStats;
+    const user = state.user || { role: 'guest', fullName: '訪客' };
+
+    let dseGrade = '穩步前進';
+    let praiseMsg = '完成了整場挑戰，這份毅力值得大力讚賞！重溫剛才失分題目的評分參考，下次定能連勝衝榜！';
+    if (quiz.isBlitz) {
+      if (!qualified) {
+        dseGrade = endedByFlags ? '🚩 三面軍令耗盡・鳴金收兵' : '🛡️ 未達護榜入榜門檻';
+        praiseMsg = `${escapeHtml(user.fullName)}本場答對 ${quiz.totalScore} / ${quiz.maxTotalScore} 題（準確率 ${accuracy}%）。為防止盲撳刷榜，60 秒極速賽須達「<strong>準確率 ≥ 70% 且答對 ≥ 3 題</strong>」才計分入榜。先看清題目再出手，下次必能穩奪戰功！`;
+      } else if (dailyCapReached) {
+        dseGrade = '🔥 今日快答戰功已領滿（前 3 場）';
+        praiseMsg = `${escapeHtml(user.fullName)}答對 ${quiz.totalScore} 題（準確率 ${accuracy}%，最高 ${quiz.bestStreak} 連勝）！今日前 3 場快答戰功已全數入帳，本場作為極速手感加練不疊加戰功，明天再繼續衝分！`;
+      } else {
+        dseGrade = quiz.totalScore >= 10 ? '⚡ 閃電狀元級手速！' : quiz.totalScore >= 6 ? '🔥 極速強攻好手！' : '⚡ 極速達標入榜！';
+        praiseMsg = `${escapeHtml(user.fullName)}在 60 秒內答對 ${quiz.totalScore} / ${quiz.maxTotalScore} 題（準確率 ${accuracy}%，最高 ${quiz.bestStreak} 連勝），順利通過護榜檢驗！快去「⚡ 60 秒極速榜」看看排名吧！`;
+      }
+    } else if (accuracy >= 85) {
+      dseGrade = '🌟 HKDSE 5** 奪星表現';
+      praiseMsg = `${escapeHtml(user.fullName)}表現極為卓越！字詞語譯精準、拆題緊扣得分重點，勢如破竹，繼續問鼎龍門狀元！`;
+    } else if (accuracy >= 70) {
+      dseGrade = '🏅 HKDSE 5 級穩健水準';
+      praiseMsg = `${escapeHtml(user.fullName)}基礎相當穩固！再留意少數關鍵詞與舉例闡述，下次定能奪取滿分神筆勳章！`;
+    }
+
+    root.innerHTML = `
+      <div class="card" style="max-width:780px;margin:0 auto;border-top:5px solid var(--gold);">
+        <div style="text-align:center;">
+          <span class="badge badge-gold">${user.role === 'student' ? '✅ 戰績已同步至雲端龍門金榜' : '🧭 訪客體驗完成'}</span>
+          <h2 class="text-serif mt-2" style="color:var(--indigo-900);font-size:1.75rem;margin-bottom:4px;">🎉 恭喜完成 ${escapeHtml(quiz.passageTitle)}！</h2>
+          <p class="text-muted" style="margin-top:0;">${escapeHtml(quiz.modeTitle)} ｜ <strong>${escapeHtml(dseGrade)}</strong></p>
+        </div>
+
+        ${leveledUp ? `
+          <div class="feedback-card mid mt-2" style="text-align:center;background:linear-gradient(135deg,#fffbeb,#fef3c7);">
+            <strong style="font-size:1.15rem;color:var(--gold-deep);">🎊 功名晉升！恭喜你躍升為「${leveledUp.icon} ${escapeHtml(leveledUp.title)}」！</strong>
+            <div class="text-muted mt-1">${escapeHtml(leveledUp.desc)}</div>
+          </div>
+        ` : ''}
+
+        ${newBadges.length ? `
+          <div class="feedback-card good mt-2" style="text-align:center;">
+            <strong style="font-size:1.05rem;color:#065f46;">🏅 解鎖全新專屬榮譽徽章！</strong>
+            <div class="flex-gap mt-2" style="justify-content:center;">
+              ${newBadges.map((b) => `<span class="badge badge-gold" style="font-size:0.9rem;padding:6px 12px;">${b.icon} ${escapeHtml(b.name)}</span>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        ${newCerts.length ? `
+          <div class="feedback-card mid mt-2" style="text-align:center;background:linear-gradient(135deg,#eef2ff,#fef3c7);">
+            <strong style="font-size:1.08rem;color:var(--indigo-900);">📜 恭喜解鎖全新「師批認證榮譽狀」！</strong>
+            <div class="flex-gap mt-2" style="justify-content:center;">
+              ${newCerts.map((c) => `<span class="badge badge-indigo" style="font-size:0.9rem;padding:6px 12px;">${c.icon} ${escapeHtml(c.title)}</span>`).join('')}
+            </div>
+            <div class="mt-2">
+              <button type="button" class="btn btn-gold btn-sm" id="btnGoHonorsHall">📜 立即前往查看並下載榮譽狀 ➔</button>
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="grid-4 mt-3">
+          <div class="card-subtle" style="text-align:center;">
+            <div class="text-muted">${quiz.isBlitz ? '答對題數' : '總得分'}</div>
+            <div class="text-serif" style="font-size:1.45rem;font-weight:900;color:var(--indigo-900);">${quiz.totalScore} / ${quiz.maxTotalScore}</div>
+          </div>
+          <div class="card-subtle" style="text-align:center;">
+            <div class="text-muted">準確率</div>
+            <div class="text-serif" style="font-size:1.45rem;font-weight:900;color:var(--jade);">${accuracy}%</div>
+          </div>
+          <div class="card-subtle" style="text-align:center;">
+            <div class="text-muted">最高連勝</div>
+            <div class="text-serif" style="font-size:1.45rem;font-weight:900;color:var(--cinnabar);">🔥 ${quiz.bestStreak || 0}</div>
+          </div>
+          <div class="card-subtle" style="text-align:center;">
+            <div class="text-muted">功名積分</div>
+            <div class="text-serif" style="font-size:1.45rem;font-weight:900;color:var(--gold);">+${pointsEarned} XP</div>
+          </div>
+        </div>
+
+        <div class="feedback-card good mt-3">
+          <strong>👩‍🏫 老師總評與嘉許：</strong>
+          <p style="margin:6px 0 0;">${praiseMsg}</p>
+        </div>
+
+        <div class="mt-3">
+          <h3 class="text-serif" style="color:var(--indigo-900);font-size:1.05rem;">作答明細回顧（共 ${quiz.results.length} 題）</h3>
+          <div class="table-wrap" style="max-height:280px;overflow-y:auto;">
+            <table class="data-table">
+              <thead><tr><th>題號</th><th>題目摘要</th><th>你的答案</th><th>得分</th></tr></thead>
+              <tbody>
+                ${quiz.results.map((r, i) => `
+                  <tr>
+                    <td>第 ${i + 1} 題</td>
+                    <td>${escapeHtml(r.prompt.split('\n')[0].slice(0, 42))}${r.prompt.length > 42 ? '…' : ''}</td>
+                    <td>${escapeHtml(String(r.studentAnswer || '-').slice(0, 28))}</td>
+                    <td><strong>${r.score} / ${r.maxScore}</strong></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="flex-between mt-4">
+          <div class="flex-gap">
+            <button type="button" class="btn btn-outline" id="btnRetryQuiz">🔄 再戰一次</button>
+            <button type="button" class="btn btn-primary" id="btnBackHub">返回奪星大廳</button>
+          </div>
+          <button type="button" class="btn btn-gold" id="btnGoLeaderboard">🏆 查看龍門金榜＆班際榜</button>
+        </div>
+      </div>
+    `;
+
+    const honorsHallBtn = document.getElementById('btnGoHonorsHall');
+    if (honorsHallBtn) {
+      honorsHallBtn.onclick = () => {
+        state.hubTab = 'badges';
+        navigate('passage-select');
+      };
+    }
+
+    document.getElementById('btnRetryQuiz').onclick = () => {
+      if (quiz.isBlitz) startBlitzChallenge();
+      else if (quiz.modeId === 'cross-exam') startCrossExam();
+      else if (quiz.modeId === 'daily-challenge') startDailyChallenge();
+      else if (quiz.modeId === 'mistake-review') startMistakeReview(null);
+      else startQuizSession(quiz.passageId, quiz.modeId);
+    };
+    document.getElementById('btnBackHub').onclick = () => {
+      state.hubTab = 'lessons';
+      navigate('passage-select');
+    };
+    document.getElementById('btnGoLeaderboard').onclick = () => {
+      state.hubTab = 'leaderboard';
+      state.lbScope = quiz.isBlitz ? 'blitz' : quiz.modeId === 'cross-exam' ? 'exam' : 'all';
+      navigate('passage-select');
+    };
+  }
+
+  // =========================================================================
+  // 第三層（一般老師）：Viewer 權限（檢視學生表現 + 輸入學生電郵姓名）
+  // =========================================================================
+  function renderGeneralTeacher(root) {
+    const user = state.user || { name: '一般老師', email: '' };
+    const students = QXF.Storage.getStudents();
+    const records = filterRecords(QXF.Storage.getRecords());
+
+    root.innerHTML = `
+      <div class="card mb-3">
+        <span class="badge badge-jade">一般老師介面（Viewer 唯讀權限）</span>
+        <h2 class="text-serif" style="margin:6px 0 4px;color:var(--indigo-900);">👩‍🏫 歡迎，${escapeHtml(user.name)}</h2>
+        <p class="text-muted" style="margin:0;">電郵：${escapeHtml(user.email)} ｜ 您可查看學生表現紀錄及新增學生電郵姓名，不可修訂小程式內容。</p>
+
+        <div class="tabs mt-3">
+          <button type="button" class="tab-btn ${state.teacherTab === 'records' ? 'active' : ''}" data-ttab="records">📊 檢視學生表現與紀錄</button>
+          <button type="button" class="tab-btn ${state.teacherTab === 'add-student' ? 'active' : ''}" data-ttab="add-student">➕ 輸入學生電郵及姓名</button>
+        </div>
+
+        ${state.teacherTab === 'records' ? renderAnalyticsPaneHtml(records, students, false) : `
+          <div class="grid-2">
+            <div class="card-subtle">
+              <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">新增學生登入資料</h3>
+              <p class="text-muted">輸入學生電郵及姓名後，學生即可使用年份・班別・學號＋5 位數密碼登入本程式。</p>
+              <div class="form-group">
+                <label class="form-label">學生姓名 *</label>
+                <input class="input" id="gtStuName" placeholder="例如：吳思琪" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">學生電郵 *（本校 5 位／WSC 6 位／QOS 4 位）</label>
+                <input class="input" id="gtStuEmail" type="email" placeholder="例如：s202312345@hm……" />
+              </div>
+              <div class="grid-3" style="gap:8px;">
+                <div class="form-group">
+                  <label class="form-label">就讀年份</label>
+                  <select class="select" id="gtStuYear">
+                    ${QXF.CONFIG.DEFAULT_YEARS.map((y) => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">班別（選填）</label>
+                  <input class="input" id="gtStuClass" placeholder="如 4T" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">學號（選填）</label>
+                  <input class="input" id="gtStuNo" type="number" placeholder="如 15" />
+                </div>
+              </div>
+              <button type="button" class="btn btn-jade" id="btnGtAddStudent">新增學生帳號</button>
+            </div>
+
+            <div class="card-subtle">
+              <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">現有學生名單與暱稱審查（${students.length} 人）</h3>
+              <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+                <table class="data-table">
+                  <thead><tr><th>年份 / 班別(號)</th><th>真實全名</th><th>金榜暱稱</th><th>操作</th></tr></thead>
+                  <tbody>
+                    ${students.map((s) => `
+                      <tr>
+                        <td>${escapeHtml(s.year)} ${escapeHtml(s.className || '-')}(${escapeHtml(s.classNo || '-')})</td>
+                        <td><strong>${escapeHtml(s.fullName)}</strong></td>
+                        <td>${s.nickname ? `<span class="badge badge-gold">${escapeHtml(s.nickname)}</span>` : '<span class="text-muted">（未設定）</span>'}</td>
+                        <td>
+                          ${s.nickname ? `<button type="button" class="btn btn-outline btn-sm clear-nick-btn" data-id="${escapeHtml(s.id)}">🧹 清除不當暱稱</button>` : '<span class="text-muted">-</span>'}
+                        </td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        `}
+      </div>
+    `;
+
+    document.querySelectorAll('[data-ttab]').forEach((btn) => {
+      btn.onclick = () => { state.teacherTab = btn.dataset.ttab; renderGeneralTeacher(root); };
+    });
+    bindFilterEvents(() => renderGeneralTeacher(root));
+
+    root.querySelectorAll('.clear-nick-btn').forEach((btn) => {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        const res = await QXF.Storage.clearStudentNickname(btn.dataset.id);
+        if (res && res.ok) {
+          toast('🧹 已清除該學生之公開暱稱，金榜將還原為遮罩名！');
+          renderGeneralTeacher(root);
+        } else {
+          btn.disabled = false;
+          toast((res && res.error) || '清除失敗。');
+        }
+      };
+    });
+
+    const addBtn = document.getElementById('btnGtAddStudent');
+    if (addBtn) {
+      addBtn.onclick = async () => {
+        addBtn.disabled = true;
+        const res = await QXF.Storage.upsertStudent({
+          fullName: document.getElementById('gtStuName').value,
+          email: document.getElementById('gtStuEmail').value,
+          year: document.getElementById('gtStuYear').value,
+          className: document.getElementById('gtStuClass').value,
+          classNo: document.getElementById('gtStuNo').value
+        });
+        addBtn.disabled = false;
+        if (!res || !res.ok) { toast((res && res.error) || '新增失敗。'); return; }
+        toast(`已成功新增學生：${res.student.fullName}！`);
+        renderGeneralTeacher(root);
+      };
+    }
+  }
+
+  // =========================================================================
+  // 第三層（超級管理員）：完整管理後台
+  // =========================================================================
+  function renderSuperAdmin(root) {
+    const students = QXF.Storage.getStudents();
+    const teachers = QXF.Storage.getTeachers();
+    const allRecords = QXF.Storage.getRecords();
+    const filteredRecords = filterRecords(allRecords);
+    const settings = QXF.Storage.getSettings();
+
+    root.innerHTML = `
+      <div class="card mb-3">
+        <span class="badge badge-red">👑 超級管理員專區</span>
+        <h2 class="text-serif" style="margin:6px 0 4px;color:var(--indigo-900);">強攻十二篇 — 超級管理後台</h2>
+        <p class="text-muted" style="margin:0;">管理學生與老師名單、查看班別及個人成績報告、一鍵匯出 CSV／TXT 及管理 Google Drive 雲端同步。</p>
+
+        <div class="tabs mt-3">
+          <button type="button" class="tab-btn ${state.adminTab === 'analytics' ? 'active' : ''}" data-atab="analytics">📊 成績總覽與匯出</button>
+          <button type="button" class="tab-btn ${state.adminTab === 'students' ? 'active' : ''}" data-atab="students">🎓 學生名單管理（${students.length}）</button>
+          <button type="button" class="tab-btn ${state.adminTab === 'teachers' ? 'active' : ''}" data-atab="teachers">👩‍🏫 一般老師登記（${teachers.length}）</button>
+          <button type="button" class="tab-btn ${state.adminTab === 'settings' ? 'active' : ''}" data-atab="settings">⚙️ 雲端同步與系統設定</button>
+        </div>
+
+        <div id="adminPane">
+          ${state.adminTab === 'analytics' ? renderAnalyticsPaneHtml(filteredRecords, students, true) : ''}
+          ${state.adminTab === 'students' ? renderAdminStudentsHtml(students) : ''}
+          ${state.adminTab === 'teachers' ? renderAdminTeachersHtml(teachers) : ''}
+          ${state.adminTab === 'settings' ? renderAdminSettingsHtml(settings) : ''}
+        </div>
+      </div>
+    `;
+
+    document.querySelectorAll('[data-atab]').forEach((btn) => {
+      btn.onclick = () => { state.adminTab = btn.dataset.atab; renderSuperAdmin(root); };
+    });
+    bindFilterEvents(() => renderSuperAdmin(root));
+    bindAdminActions(root, filteredRecords);
+  }
+
+  function filterRecords(records) {
+    return records.filter((r) => {
+      if (state.filters.className !== 'ALL' && (r.className || '') !== state.filters.className) return false;
+      if (state.filters.studentId !== 'ALL' && (r.studentId || '') !== state.filters.studentId) return false;
+      if (state.filters.passageId !== 'ALL' && (r.passageId || '') !== state.filters.passageId) return false;
+      return true;
+    });
+  }
+
+  function renderAnalyticsPaneHtml(records, students, canExport) {
+    const classSet = Array.from(new Set(students.map((s) => s.className).filter(Boolean)));
+    const avgAcc = records.length ? Math.round(records.reduce((a, b) => a + Number(b.accuracy || 0), 0) / records.length) : 0;
+
+    return `
+      <div class="grid-3 mb-3">
+        <div class="card-subtle">
+          <div class="text-muted">符合條件紀錄數</div>
+          <div class="text-serif" style="font-size:1.5rem;font-weight:900;color:var(--indigo-900);">${records.length} 筆</div>
+        </div>
+        <div class="card-subtle">
+          <div class="text-muted">平均準確率</div>
+          <div class="text-serif" style="font-size:1.5rem;font-weight:900;color:var(--jade);">${avgAcc}%</div>
+        </div>
+        <div class="card-subtle">
+          <div class="text-muted">已建檔學生人數</div>
+          <div class="text-serif" style="font-size:1.5rem;font-weight:900;color:var(--gold);">${students.length} 人</div>
+        </div>
+      </div>
+
+      <div class="card-subtle mb-3">
+        <div class="grid-3" style="gap:10px;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">篩選班別</label>
+            <select class="select" id="fltClass">
+              <option value="ALL">全部班別</option>
+              ${classSet.map((c) => `<option value="${escapeHtml(c)}" ${state.filters.className === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">篩選特定學生</label>
+            <select class="select" id="fltStudent">
+              <option value="ALL">全部學生</option>
+              ${students.map((s) => `<option value="${escapeHtml(s.id)}" ${state.filters.studentId === s.id ? 'selected' : ''}>${escapeHtml(s.className)}(${escapeHtml(s.classNo)}) ${escapeHtml(s.fullName)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">篩選項目</label>
+            <select class="select" id="fltPassage">
+              <option value="ALL">全部篇章／競技場</option>
+              <option value="yueyang" ${state.filters.passageId === 'yueyang' ? 'selected' : ''}>《岳陽樓記》</option>
+              <option value="lunyu" ${state.filters.passageId === 'lunyu' ? 'selected' : ''}>《論仁、論孝、論君子》</option>
+              <option value="lianpo" ${state.filters.passageId === 'lianpo' ? 'selected' : ''}>《廉頗藺相如列傳》（節錄）</option>
+              <option value="cross" ${state.filters.passageId === 'cross' ? 'selected' : ''}>跨篇 DSE 綜合大考</option>
+              <option value="blitz" ${state.filters.passageId === 'blitz' ? 'selected' : ''}>60 秒極速強攻賽</option>
+              <option value="daily" ${state.filters.passageId === 'daily' ? 'selected' : ''}>今日強心 5 題</option>
+            </select>
+          </div>
+        </div>
+
+        ${canExport ? `
+          <div class="flex-gap mt-2">
+            <button type="button" class="btn btn-jade btn-sm" id="btnExportCsv">📥 匯出 CSV（Google Sheet / Excel）</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnExportTxt">📄 匯出文字報告 (.txt)</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnBackupDrive">☁️ 備份報告到 Google Drive</button>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>時間</th><th>班別(號)</th><th>學生全名</th><th>篇章／項目</th><th>模式</th><th>得分</th><th>準確率</th><th>用時</th><th>狀態</th><th>操作</th></tr></thead>
+          <tbody>
+            ${records.length ? records.map((r) => `
+              <tr class="${r.suspicious ? 'row-suspicious' : ''}">
+                <td>${escapeHtml(new Date(r.timestamp).toLocaleString('zh-HK'))}</td>
+                <td>${escapeHtml(r.className || '-')}(${escapeHtml(r.classNo || '-')})</td>
+                <td><strong>${escapeHtml(r.fullName || '同學')}</strong></td>
+                <td>${escapeHtml(r.passageTitle)}</td>
+                <td>${escapeHtml(r.modeTitle)}</td>
+                <td><strong>${r.score} / ${r.maxScore}</strong></td>
+                <td>${r.accuracy}%</td>
+                <td>${formatDuration(r.durationSec)}</td>
+                <td>
+                  ${r.suspicious
+                    ? `<span class="suspicious-pill" title="${escapeHtml(r.suspiciousReason || '作答疑有異常')}">⚠️ 疑異常</span>${r.suspiciousReason ? `<div style="font-size:0.74rem;color:#b91c1c;margin-top:2px;">${escapeHtml(r.suspiciousReason)}</div>` : ''}`
+                    : r.qualified === false
+                      ? `<span class="badge badge-muted">未入榜</span>`
+                      : `<span class="badge badge-jade">正常</span>`
+                  }
+                </td>
+                <td>
+                  <div class="flex-gap" style="gap:6px;">
+                    ${r.details && r.details.length
+                      ? `<button type="button" class="btn btn-outline btn-sm view-rec-detail" data-rec-id="${escapeHtml(r.id)}">明細</button>`
+                      : ''
+                    }
+                    <button type="button" class="btn btn-outline btn-sm del-rec-btn" data-rec-id="${escapeHtml(r.id)}" style="color:#b91c1c;border-color:#fca5a5;">🗑️ 刪除</button>
+                  </div>
+                </td>
+              </tr>
+            `).join('') : `<tr><td colspan="10" class="text-muted" style="text-align:center;padding:20px;">目前篩選條件下未有學生練習紀錄。</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderAdminStudentsHtml(students) {
+    return `
+      <div class="grid-2">
+        <div class="card-subtle">
+          <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">快速新增單一學生</h3>
+          <div class="grid-3" style="gap:8px;">
+            <div class="form-group">
+              <label class="form-label">就讀年份</label>
+              <select class="select" id="admStuYear">
+                ${QXF.CONFIG.DEFAULT_YEARS.map((y) => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">班別</label>
+              <input class="input" id="admStuClass" placeholder="如 4T" value="4T" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">學號</label>
+              <input class="input" id="admStuNo" type="number" placeholder="如 18" />
+            </div>
+          </div>
+          <div class="grid-2" style="gap:8px;">
+            <div class="form-group">
+              <label class="form-label">學生中文全名 *</label>
+              <input class="input" id="admStuName" placeholder="例如：周子朗" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">電郵 *（取入學年份後 5 位數作密碼）</label>
+              <input class="input" id="admStuEmail" type="email" placeholder="例如：s202312345@hm……" />
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary" id="btnAdmAddStudent">新增／更新學生</button>
+        </div>
+
+        <div class="card-subtle">
+          <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">從 Excel / Google Sheet 批量貼上匯入</h3>
+          <p class="text-muted" style="margin-top:0;font-size:0.84rem;">
+            每行一位同學，支援逗號或 Excel 貼上（自動辨識 <code>26-27</code> 或 <code>2026-2027</code>）：<br />
+            格式：<code>年份,班別,學號,全名,電郵</code>
+          </p>
+          <textarea class="textarea" id="admBulkStudents" style="min-height:110px;" placeholder="26-27,4T,4,張示範,s202345678@hm……&#10;26-27,WSC4A,5,何示範,s231234@wsc......."></textarea>
+          <button type="button" class="btn btn-jade mt-2" id="btnAdmBulkImport">一鍵批量匯入學生</button>
+        </div>
+      </div>
+
+      <div class="table-wrap mt-3">
+        <table class="data-table">
+          <thead><tr><th>就讀年份</th><th>班別</th><th>學號</th><th>學生全名</th><th>公開暱稱</th><th>電郵</th><th>自動密碼</th><th>操作</th></tr></thead>
+          <tbody>
+            ${students.map((s) => `
+              <tr>
+                <td>${escapeHtml(s.year)}</td>
+                <td>${escapeHtml(s.className || '-')}</td>
+                <td>${escapeHtml(s.classNo || '-')}</td>
+                <td><strong>${escapeHtml(s.fullName)}</strong></td>
+                <td>
+                  ${s.nickname
+                    ? `<span class="badge badge-gold">${escapeHtml(s.nickname)}</span>`
+                    : `<span class="text-muted">（未設）</span>`
+                  }
+                </td>
+                <td>${escapeHtml(s.email || '-')}</td>
+                <td><code>${escapeHtml(s.pin || '格式不符')}</code></td>
+                <td>
+                  <div class="flex-gap" style="gap:6px;">
+                    ${s.nickname ? `<button type="button" class="btn btn-outline btn-sm clear-nick-btn" data-id="${escapeHtml(s.id)}">🧹 清除暱稱</button>` : ''}
+                    <button type="button" class="btn btn-outline btn-sm del-stu-btn" data-id="${escapeHtml(s.id)}">刪除</button>
+                  </div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderAdminTeachersHtml(teachers) {
+    return `
+      <div class="card-subtle mb-3" style="max-width:620px;">
+        <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">快速登記「一般老師」（Viewer 權限）</h3>
+        <p class="text-muted" style="margin-top:0;">輸入老師姓名與電郵後，該老師即可在「老師專區」登入檢視學生表現並新增學生電郵。</p>
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group">
+            <label class="form-label">老師姓名 *</label>
+            <input class="input" id="admTchName" placeholder="例如：陳老師" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">老師電郵地址 *</label>
+            <input class="input" id="admTchEmail" type="email" placeholder="例如：teacher@school……" />
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary" id="btnAdmAddTeacher">登記一般老師</button>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>老師姓名</th><th>電郵地址</th><th>登記日期</th><th>權限</th><th>操作</th></tr></thead>
+          <tbody>
+            ${teachers.map((t) => `
+              <tr>
+                <td><strong>${escapeHtml(t.name)}</strong></td>
+                <td>${escapeHtml(t.email)}</td>
+                <td>${escapeHtml(t.createdAt || '-')}</td>
+                <td><span class="badge badge-jade">Viewer（檢視紀錄＋新增學生）</span></td>
+                <td><button type="button" class="btn btn-outline btn-sm del-tch-btn" data-id="${escapeHtml(t.id)}">移除</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderAdminSettingsHtml(settings) {
+    return `
+      <div class="grid-2">
+        <div class="card-subtle">
+          <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">篇章顯示與安全狀態</h3>
+          <div class="form-group">
+            <label class="form-label">尚未完成之其餘九篇顯示方式</label>
+            <select class="select" id="setShowLocked">
+              <option value="true" ${settings.showLockedPassages ? 'selected' : ''}>顯示為「建構中」（讓學生預覽十二篇清單）</option>
+              <option value="false" ${!settings.showLockedPassages ? 'selected' : ''}>暫不顯示（僅顯示已開放篇章）</option>
+            </select>
+          </div>
+          <div class="hint-panel mb-2" style="font-size:0.84rem;">
+            🔒 <strong>管理員密碼安全保護中：</strong>超級管理員密碼已移至 Apps Script 後端 <code>ScriptProperties (SUPER_ADMIN_PIN)</code>，前端與 GitHub 零明文存放。如需更改密碼，請於 Google 試算表選單「🏆 強攻十二篇管理 → 🔑 更改超級管理員密碼」操作。
+          </div>
+          <button type="button" class="btn btn-primary" id="btnSaveBasicSettings">儲存顯示設定</button>
+        </div>
+
+        <div class="card-subtle">
+          <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">Google Drive 試算表雲端即時同步</h3>
+          <div class="form-group">
+            <label class="form-label">Google Apps Script Web App 網址</label>
+            <input class="input" id="setSyncEndpoint" type="url" value="${escapeHtml(settings.syncEndpoint || '')}" placeholder="https://script.google.com/macros/s/.../exec" />
+          </div>
+          <div class="flex-gap">
+            <button type="button" class="btn btn-jade" id="btnSaveSyncUrl">儲存並啟用同步</button>
+            <button type="button" class="btn btn-outline" id="btnPullCloud">☁️ 重新整理後台名單與成績</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindFilterEvents(rerender) {
+    const fc = document.getElementById('fltClass');
+    const fs = document.getElementById('fltStudent');
+    const fp = document.getElementById('fltPassage');
+    if (fc) fc.onchange = (e) => { state.filters.className = e.target.value; rerender(); };
+    if (fs) fs.onchange = (e) => { state.filters.studentId = e.target.value; rerender(); };
+    if (fp) fp.onchange = (e) => { state.filters.passageId = e.target.value; rerender(); };
+
+    document.querySelectorAll('.view-rec-detail').forEach((btn) => {
+      btn.onclick = () => {
+        const rec = QXF.Storage.getRecords().find((r) => r.id === btn.dataset.recId);
+        if (!rec) return;
+        const html = `
+          <p><strong>學生：</strong>${escapeHtml(rec.fullName)}（${escapeHtml(rec.className)} 班 ${escapeHtml(rec.classNo)} 號）</p>
+          <p><strong>項目／模式：</strong>${escapeHtml(rec.passageTitle)} ・ ${escapeHtml(rec.modeTitle)}</p>
+          <p><strong>總成績：</strong>${rec.score} / ${rec.maxScore} 分（${rec.accuracy}%），用時 ${formatDuration(rec.durationSec)}${rec.suspicious ? ` ｜ <strong style="color:#b91c1c;">⚠️ 疑異常（${escapeHtml(rec.suspiciousReason || '')}）</strong>` : ''}</p>
+          <hr style="border:none;border-top:1px solid var(--border-soft);margin:10px 0;" />
+          ${rec.details.map((d, idx) => `
+            <div class="card-subtle mb-2">
+              <strong>第 ${idx + 1} 題（得 ${d.score} / ${d.maxScore} 分）</strong>
+              <div class="text-muted" style="font-size:0.86rem;margin:4px 0;">${escapeHtml(d.prompt)}</div>
+              <div style="font-size:0.9rem;"><strong>學生答案：</strong>${escapeHtml(d.studentAnswer)}</div>
+            </div>
+          `).join('')}
+        `;
+        openModal('學生作答明細', html);
+      };
+    });
+
+    document.querySelectorAll('.del-rec-btn').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!confirm('確定要永久刪除這筆成績紀錄並重新計算排行榜嗎？')) return;
+        btn.disabled = true;
+        const res = await QXF.Storage.deleteRecord(btn.dataset.recId);
+        if (res && res.ok) {
+          toast('🗑️ 已刪除該筆成績紀錄並更新排行榜！');
+          rerender();
+        } else {
+          btn.disabled = false;
+          toast((res && res.error) || '刪除紀錄失敗。');
+        }
+      };
+    });
+  }
+
+  function downloadFile(filename, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function bindAdminActions(root, filteredRecords) {
+    const csvBtn = document.getElementById('btnExportCsv');
+    if (csvBtn) csvBtn.onclick = () => {
+      downloadFile(`強攻十二篇_成績報告_${new Date().toISOString().slice(0, 10)}.csv`, QXF.Storage.exportRecordsCsv(filteredRecords), 'text/csv;charset=utf-8;');
+      toast('已匯出 CSV（Google Sheet / Excel 適用）！');
+    };
+    const txtBtn = document.getElementById('btnExportTxt');
+    if (txtBtn) txtBtn.onclick = () => {
+      downloadFile(`強攻十二篇_成績報告_${new Date().toISOString().slice(0, 10)}.txt`, QXF.Storage.exportRecordsTxt(filteredRecords), 'text/plain;charset=utf-8;');
+      toast('已匯出文字報告 (.txt)！');
+    };
+    const driveBtn = document.getElementById('btnBackupDrive');
+    if (driveBtn) driveBtn.onclick = async () => {
+      const res = await QXF.Storage.backupTxtToGoogleDrive(filteredRecords);
+      if (!res.ok) { toast(res.error); return; }
+      toast(`已備份報告至 Google Drive（${res.filename}）！`);
+    };
+
+    const addStuBtn = document.getElementById('btnAdmAddStudent');
+    if (addStuBtn) addStuBtn.onclick = async () => {
+      addStuBtn.disabled = true;
+      const res = await QXF.Storage.upsertStudent({
+        year: document.getElementById('admStuYear').value,
+        className: document.getElementById('admStuClass').value,
+        classNo: document.getElementById('admStuNo').value,
+        fullName: document.getElementById('admStuName').value,
+        email: document.getElementById('admStuEmail').value
+      });
+      addStuBtn.disabled = false;
+      if (!res || !res.ok) { toast((res && res.error) || '儲存失敗。'); return; }
+      toast(`已儲存學生「${res.student.fullName}」！`);
+      await QXF.Storage.refreshAdminData();
+      renderSuperAdmin(root);
+    };
+
+    const bulkBtn = document.getElementById('btnAdmBulkImport');
+    if (bulkBtn) bulkBtn.onclick = async () => {
+      bulkBtn.disabled = true;
+      bulkBtn.textContent = '匯入中……';
+      const count = await QXF.Storage.bulkImportStudents(document.getElementById('admBulkStudents').value, QXF.CONFIG.DEFAULT_YEARS[0]);
+      bulkBtn.disabled = false;
+      bulkBtn.textContent = '一鍵批量匯入學生';
+      if (count === 0) { toast('未能識別有效資料，請檢查格式。'); return; }
+      toast(`成功批量匯入 ${count} 位學生！`);
+      await QXF.Storage.refreshAdminData();
+      renderSuperAdmin(root);
+    };
+
+    document.querySelectorAll('.clear-nick-btn').forEach((btn) => {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        const res = await QXF.Storage.clearStudentNickname(btn.dataset.id);
+        if (res && res.ok) {
+          toast('🧹 已清除該學生之公開暱稱，金榜將還原為遮罩名！');
+          renderSuperAdmin(root);
+        } else {
+          btn.disabled = false;
+          toast((res && res.error) || '清除失敗。');
+        }
+      };
+    });
+
+    document.querySelectorAll('.del-stu-btn').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!confirm('確定要刪除此學生資料嗎？')) return;
+        await QXF.Storage.deleteStudent(btn.dataset.id);
+        toast('已刪除學生資料。');
+        renderSuperAdmin(root);
+      };
+    });
+
+    const addTchBtn = document.getElementById('btnAdmAddTeacher');
+    if (addTchBtn) addTchBtn.onclick = async () => {
+      addTchBtn.disabled = true;
+      const res = await QXF.Storage.upsertTeacher(document.getElementById('admTchName').value, document.getElementById('admTchEmail').value);
+      addTchBtn.disabled = false;
+      if (!res || !res.ok) { toast((res && res.error) || '登記失敗。'); return; }
+      toast(`已登記一般老師「${res.teacher.name}」！`);
+      renderSuperAdmin(root);
+    };
+
+    document.querySelectorAll('.del-tch-btn').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!confirm('確定要移除此老師權限嗎？')) return;
+        await QXF.Storage.deleteTeacher(btn.dataset.id);
+        toast('已移除老師登記。');
+        renderSuperAdmin(root);
+      };
+    });
+
+    const saveBasicBtn = document.getElementById('btnSaveBasicSettings');
+    if (saveBasicBtn) saveBasicBtn.onclick = () => {
+      QXF.Storage.updateSettings({
+        showLockedPassages: document.getElementById('setShowLocked').value === 'true'
+      });
+      toast('顯示設定已儲存！');
+    };
+
+    const saveSyncBtn = document.getElementById('btnSaveSyncUrl');
+    if (saveSyncBtn) saveSyncBtn.onclick = () => {
+      QXF.Storage.updateSettings({ syncEndpoint: document.getElementById('setSyncEndpoint').value.trim() });
+      updateTopbar();
+      toast('已更新雲端同步網址！');
+    };
+
+    const pullBtn = document.getElementById('btnPullCloud');
+    if (pullBtn) pullBtn.onclick = async () => {
+      toast('正在向安全後端重新整理最新名單與成績……');
+      const res = await QXF.Storage.refreshAdminData();
+      if (!res || !res.ok) { toast((res && res.error) || '重新整理失敗。'); return; }
+      toast(`同步成功！學生 ${res.count.students} 人、成績紀錄 ${res.count.records} 筆。`);
+      renderSuperAdmin(root);
+    };
+  }
+
+  // =========================================================================
+  // 初始化
+  // =========================================================================
+  document.addEventListener('DOMContentLoaded', () => {
+    const logoutToHome = () => {
+      QXF.Storage.clearSession();
+      state.user = null;
+      state.historyStack = [];
+      navigate('home', false);
+    };
+    document.getElementById('btnHomeLogo').onclick = logoutToHome;
+    document.getElementById('btnNavHome').onclick = logoutToHome;
+    document.getElementById('btnNavBack').onclick = goBack;
+    document.getElementById('btnTopSync').onclick = async () => {
+      if (state.user && (state.user.role === 'admin' || state.user.role === 'teacher')) {
+        toast('🔄 正在重新整理後台名單與成績……');
+        const res = await QXF.Storage.refreshAdminData();
+        if (res && res.ok) {
+          toast(`✅ 已更新（學生 ${res.count.students} 人、紀錄 ${res.count.records} 筆）`);
+          render();
+        } else {
+          toast((res && res.error) || '重新整理失敗。');
+        }
+      } else {
+        toast('🔄 正在更新最新去識別化金榜……');
+        const res = await QXF.Storage.fetchPublicLeaderboards();
+        if (res && res.ok) {
+          toast('✅ 金榜已更新至最新排名！');
+          render();
+        } else {
+          toast((res && res.error) || '未能連接金榜伺服器。');
+        }
+      }
+    };
+    document.getElementById('modalCloseBtn').onclick = closeModal;
+    document.getElementById('modalBackdrop').onclick = (e) => { if (e.target.id === 'modalBackdrop') closeModal(); };
+
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    render();
+
+    if (QXF.Storage.getSettings().syncEndpoint) {
+      QXF.Storage.fetchPublicMeta();
+      QXF.Storage.fetchPublicLeaderboards().then((res) => {
+        if (res && res.ok && state.view !== 'home') render();
+      });
+    }
+  });
+})(window);

@@ -1,0 +1,22 @@
+{
+  "name": "強心法 之 強攻十二篇",
+  "short_name": "強攻十二篇",
+  "description": "HKDSE 中國語文科卷一甲部十二篇指定文言篇章互動溫習與遊戲平台",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#faf7f2",
+  "theme_color": "#1b365d",
+  "lang": "zh-HK",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%231b365d'/%3E%3Crect x='14' y='14' width='164' height='164' rx='26' fill='none' stroke='%23d4a853' stroke-width='4'/%3E%3Ctext x='96' y='88' text-anchor='middle' font-family='serif' font-weight='bold' font-size='54' fill='%23faf7f2'%3E強心%3C/text%3E%3Ctext x='96' y='142' text-anchor='middle' font-family='serif' font-weight='bold' font-size='34' fill='%23d4a853'%3E十二篇%3C/text%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%231b365d'/%3E%3Crect x='36' y='36' width='440' height='440' rx='68' fill='none' stroke='%23d4a853' stroke-width='10'/%3E%3Ctext x='256' y='236' text-anchor='middle' font-family='serif' font-weight='bold' font-size='144' fill='%23faf7f2'%3E強心%3C/text%3E%3Ctext x='256' y='380' text-anchor='middle' font-family='serif' font-weight='bold' font-size='90' fill='%23d4a853'%3E十二篇%3C/text%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}
