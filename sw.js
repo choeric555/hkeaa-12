@@ -1,8 +1,13 @@
-const CACHE_NAME = 'qxf-12-passages-v12';
+const CACHE_NAME = 'qxf-12-passages-v13';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
+  './icons/apple-touch-icon.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/favicon-32.png',
   './css/styles.css',
   './js/config.js',
   './js/teacher_seal.js',
