@@ -1530,3 +1530,298 @@ button, input, select, textarea { font-family: inherit; }
 .row-suspicious td {
   background: #fff5f5 !important;
 }
+
+/* =========================================================================
+   v14 新增：首頁雙主卡＋底部老師後台按鈕（仿「強攻初一中史上考」）＋ 原文背誦／默寫特訓
+   ========================================================================= */
+.role-grid-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 22px;
+}
+.role-card-lg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 26px 22px 22px;
+  border-radius: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+}
+.role-card-lg:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.3);
+}
+.role-card-lg.student {
+  background: linear-gradient(180deg, #fffdf5 0%, #fef9e7 100%);
+  border-color: #f5c842;
+  color: #1e293b;
+}
+.role-card-lg.guest {
+  background: linear-gradient(180deg, #f0fdfa 0%, #dcfce7 100%);
+  border-color: #5eead4;
+  color: #134e4a;
+}
+.role-card-lg .role-icon {
+  font-size: 2.3rem;
+}
+.role-card-lg .role-name {
+  font-family: var(--font-serif);
+  font-size: 1.4rem;
+  font-weight: 900;
+  color: var(--indigo-950);
+}
+.role-card-lg.guest .role-name {
+  color: #115e59;
+}
+.role-card-lg .role-hint {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: #475569;
+}
+.role-cta-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6px;
+  padding: 10px 24px;
+  border-radius: 999px;
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+.role-cta-pill.student {
+  background: linear-gradient(135deg, #1e295a, #4338ca);
+}
+.role-cta-pill.guest {
+  background: linear-gradient(135deg, #0f766e, #0d9488);
+}
+.home-teacher-footer {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px dashed rgba(245, 200, 66, 0.3);
+  display: flex;
+  justify-content: center;
+}
+.btn-teacher-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #e2e8f0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.btn-teacher-pill:hover {
+  background: rgba(245, 200, 66, 0.22);
+  border-color: #f5c842;
+  color: #fff;
+}
+@media (max-width: 680px) {
+  .role-grid-two { grid-template-columns: 1fr; }
+}
+
+/* ---- 背誦／默寫特訓：模式選單、中式默書方格稿紙、單字字池與語音列 ---- */
+.recite-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 18px 16px;
+  border-radius: 16px;
+  border: 2px solid var(--border-soft);
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.recite-mode-card:hover {
+  border-color: var(--indigo);
+  background: #f8faff;
+  transform: translateY(-2px);
+}
+.recite-mode-card.selected {
+  border-color: #d97706;
+  background: linear-gradient(180deg, #fffdf4, #fef3c7);
+  box-shadow: 0 0 0 3px rgba(245, 200, 66, 0.3);
+}
+.recite-mode-icon { font-size: 1.8rem; }
+.recite-mode-title { font-family: var(--font-serif); font-size: 1.08rem; font-weight: 900; color: var(--indigo-950); }
+.recite-mode-desc { font-size: 0.84rem; color: var(--ink-muted); line-height: 1.48; }
+
+.recite-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.recite-preview-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.45;
+}
+
+.dictation-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 6px;
+  background: #fcfaf3;
+  border: 2px solid #d6c8a8;
+  border-radius: 14px;
+  padding: 14px;
+  margin-top: 10px;
+}
+@media (max-width: 680px) {
+  .dictation-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 5px;
+    padding: 10px;
+  }
+}
+.dict-cell {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #94a3b8;
+  border-radius: 8px;
+  background: #ffffff;
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #0f172a;
+  user-select: none;
+  padding: 0;
+}
+.dict-cell.punct {
+  background: #f5efe0;
+  border-color: #d6c8a8;
+  color: #78350f;
+  font-size: 1.05rem;
+}
+.dict-cell.slot-btn {
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.dict-cell.char.filled {
+  background: #eef2ff;
+  border-color: #6366f1;
+  color: #1e1b4b;
+}
+.dict-cell.char.active {
+  border: 2.5px solid #4338ca;
+  box-shadow: 0 0 0 3px rgba(67, 56, 202, 0.22);
+  background: #ffffff;
+}
+.dict-cell.char.ok {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #065f46;
+}
+.dict-cell.char.alt {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+.dict-cell.char.bad {
+  background: #fef2f2;
+  border-color: #ef4444;
+  color: #991b1b;
+}
+.dict-corr {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  font-size: 0.68rem;
+  font-weight: 900;
+  color: #059669;
+  line-height: 1;
+}
+
+.recite-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+.tile-pool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: #f8fafc;
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 14px;
+  padding: 12px;
+}
+.tile-chip {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1.5px solid #4338ca;
+  background: #ffffff;
+  color: #1e1b4b;
+  font-family: var(--font-serif);
+  font-size: 1.22rem;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(67, 56, 202, 0.14);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.tile-chip:hover:not(:disabled) {
+  background: #eef2ff;
+  transform: translateY(-2px);
+}
+.tile-chip.used {
+  opacity: 0.25;
+  border-color: #cbd5e1;
+  background: #e2e8f0;
+  cursor: default;
+  box-shadow: none;
+}
+
+.recite-write-box {
+  font-family: var(--font-serif);
+  font-size: 1.1rem;
+  letter-spacing: 0.08em;
+}
+.voice-panel {
+  background: #f8faff;
+  border: 1.5px solid #c7d2fe;
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.voice-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.voice-live-dot {
+  color: #dc2626;
+  font-weight: 800;
+  font-size: 0.9rem;
+  animation: pulse 1.1s infinite;
+}
+.btn-crimson {
+  background: linear-gradient(135deg, #dc2626, #991b1b);
+  color: #fff;
+  border: none;
+}

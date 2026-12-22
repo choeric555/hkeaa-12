@@ -130,6 +130,9 @@
       clearTimeout(blitzLockTimeout);
       blitzLockTimeout = null;
     }
+    if (QXF.Recite && QXF.Recite.stopVoice) {
+      QXF.Recite.stopVoice();
+    }
   }
 
   function navigate(view, pushHistory = true) {
@@ -233,6 +236,12 @@
       case 'passage-select': renderStudentHub(root); break;
       case 'passage-hub': renderPassageHub(root); break;
       case 'study-tool': renderStudyTool(root); break;
+      case 'recite-hub':
+        if (QXF.Recite) QXF.Recite.renderHub(root, state.selectedPassageId, getReciteHelpers());
+        break;
+      case 'recite-play':
+        if (QXF.Recite) QXF.Recite.renderPlay(root, getReciteHelpers());
+        break;
       case 'quiz': renderQuiz(root); break;
       case 'blitz': renderBlitz(root); break;
       case 'quiz-summary': renderQuizSummary(root); break;
@@ -242,8 +251,25 @@
     }
   }
 
+  function getReciteHelpers() {
+    return {
+      navigate,
+      toast,
+      getUser: () => state.user,
+      showSummary: (quizObj) => {
+        state.quiz = quizObj;
+        const acc = (quizObj.summaryStats && quizObj.summaryStats.accuracy) || 0;
+        const nb = (quizObj.summaryStats && quizObj.summaryStats.newBadges) || [];
+        const nc = (quizObj.summaryStats && quizObj.summaryStats.newCerts) || [];
+        const lu = quizObj.summaryStats && quizObj.summaryStats.leveledUp;
+        if (acc >= 80 || nb.length > 0 || nc.length > 0 || lu) launchConfetti();
+        navigate('quiz-summary', false);
+      }
+    };
+  }
+
   // =========================================================================
-  // 第一層：玄靛鎏金首頁殿堂
+  // 第一層：玄靛鎏金首頁殿堂（仿「強攻初一中史上考」雙主卡＋底部老師管理後台排位）
   // =========================================================================
   function renderHome(root) {
     root.innerHTML = `
@@ -258,33 +284,35 @@
             <span class="home-pill">🏯 《岳陽樓記》</span>
             <span class="home-pill">📜 《論仁、論孝、論君子》</span>
             <span class="home-pill">🛡️ 《廉頗藺相如列傳》</span>
+            <span class="home-pill">🎙️ 原文背誦／默寫特訓</span>
             <span class="home-pill">⚡ 60 秒極速強攻賽</span>
-            <span class="home-pill">📜 6 款個人榮譽狀</span>
             <span class="home-pill">🏅 ${(QXF.Honors ? QXF.Honors.BADGES : QXF.CONFIG.BADGES).length} 枚專屬徽章</span>
           </div>
 
           <div class="home-intro">
-            <p>🎯 <strong>設計宗旨：</strong>專為香港高中同學打造的跨平台遊戲化溫習殿堂！模擬 2018–2026 年考評局擬題模式，結合<strong>詞解、句譯、三項判斷、填表、短長答拆題提示、60 秒極速強攻賽</strong>及<strong>錯題重溫冊</strong>。</p>
-            <p>👑 <strong>以登榜過關為榮：</strong>每完成一場挑戰即可累積功名積分、延續每日打卡連勝、衝擊<strong>龍門金榜／本週新星榜／進步之星榜／連續打卡榜</strong>、解鎖 6 款師批認證<strong>個人榮譽狀</strong>及 ${(QXF.Honors ? QXF.Honors.BADGES : QXF.CONFIG.BADGES).length} 枚<strong>專屬個人榮譽徽章</strong>！</p>
+            <p>🎯 <strong>設計宗旨：</strong>專為香港高中同學打造的跨平台遊戲化溫習殿堂！模擬 2018–2026 年考評局擬題模式，結合<strong>詞解、句譯、三項判斷、填表、短長答拆題提示、原文背誦默寫（語音・單字拼句・逐格默）</strong>及<strong>60 秒極速強攻賽</strong>。</p>
+            <p>👑 <strong>使用方法：</strong>先點擊下方「學生登入」或「訪客試玩」進入殿堂；每完成挑戰即可累積功名積分、衝擊<strong>去識別化龍門金榜</strong>、解鎖 6 款師批認證<strong>個人榮譽狀</strong>及 ${(QXF.Honors ? QXF.Honors.BADGES : QXF.CONFIG.BADGES).length} 枚<strong>專屬個人榮譽徽章</strong>！</p>
           </div>
 
-          <div class="role-grid">
-            <button type="button" class="role-card student" id="btnRoleStudent">
+          <div class="role-grid-two">
+            <button type="button" class="role-card-lg student" id="btnRoleStudent">
               <span class="role-icon">🎓</span>
               <span class="role-name">學生登入</span>
-              <span class="role-hint">點選年份・班別・學號＋專屬數字密碼<br/>晉升功名・領榮譽狀・爭龍門金榜</span>
+              <span class="role-hint">選班別與學號（私隱遮罩保護）＋輸入專屬數字密碼<br/>解鎖完整題庫・背誦默寫・領榮譽狀・爭龍門金榜</span>
+              <span class="role-cta-pill student">進入奪星殿堂 ➔</span>
             </button>
 
-            <button type="button" class="role-card teacher" id="btnRoleTeacher">
-              <span class="role-icon">👩‍🏫</span>
-              <span class="role-name">老師專區</span>
-              <span class="role-hint">超級管理員／一般老師<br/>查看班別表現・匯出報表・管理名單</span>
-            </button>
-
-            <button type="button" class="role-card guest" id="btnRoleGuest">
+            <button type="button" class="role-card-lg guest" id="btnRoleGuest">
               <span class="role-icon">🧭</span>
-              <span class="role-name">訪客</span>
-              <span class="role-hint">免密碼即時試玩全部遊戲與極速賽<br/>並可預覽全部榮譽狀及專屬徽章設計</span>
+              <span class="role-name">訪客試玩</span>
+              <span class="role-hint">免填個人資料・一鍵立即體驗<br/>任試三篇精選題、背默示範、60 秒快答與榮譽狀預覽（不入榜）</span>
+              <span class="role-cta-pill guest">立即免費體驗 ➔</span>
+            </button>
+          </div>
+
+          <div class="home-teacher-footer">
+            <button type="button" class="btn-teacher-pill" id="btnRoleTeacher">
+              🔒 老師管理後台
             </button>
           </div>
         </section>
@@ -788,9 +816,10 @@
                         ${best !== null ? `最高紀錄：${best}% ${best >= 85 ? '🏅' : ''}` : '尚未挑戰'}
                       </span>
                     </div>
-                    <div class="grid-2" style="gap:8px;">
-                      <button type="button" class="btn btn-outline btn-sm open-study-btn" data-id="${escapeHtml(p.id)}">📖 精讀翻卡</button>
-                      <button type="button" class="btn btn-primary btn-sm open-passage-btn" data-id="${escapeHtml(p.id)}">🎮 開始闖關</button>
+                    <div class="grid-3" style="gap:6px;">
+                      <button type="button" class="btn btn-outline btn-sm open-study-btn" data-id="${escapeHtml(p.id)}" style="padding:7px 6px;font-size:0.82rem;">📖 精讀</button>
+                      <button type="button" class="btn btn-gold btn-sm open-recite-btn" data-id="${escapeHtml(p.id)}" style="padding:7px 6px;font-size:0.82rem;">🎙️ 背默</button>
+                      <button type="button" class="btn btn-primary btn-sm open-passage-btn" data-id="${escapeHtml(p.id)}" style="padding:7px 6px;font-size:0.82rem;">🎮 闖關</button>
                     </div>
                   ` : `<button type="button" class="btn btn-outline btn-sm" style="width:100%;" disabled>建構中</button>`}
                 </div>
@@ -911,6 +940,12 @@
         state.studyTab = 'text';
         state.flippedCards = new Set();
         navigate('study-tool');
+      };
+    });
+    root.querySelectorAll('.open-recite-btn').forEach((btn) => {
+      btn.onclick = () => {
+        state.selectedPassageId = btn.dataset.id;
+        navigate('recite-hub');
       };
     });
     root.querySelectorAll('.lb-scope-btn').forEach((btn) => {
@@ -1553,6 +1588,7 @@
           </div>
           <div class="flex-gap">
             <button type="button" class="btn btn-gold" id="btnOpenStudyTool">📚 四合一精讀翻卡與結構圖</button>
+            <button type="button" class="btn btn-jade" id="btnOpenReciteTool">🎙️ 原文背誦／默寫特訓（${(passage.recitations || []).length} 題）</button>
           </div>
         </div>
       </div>
@@ -1587,6 +1623,10 @@
       state.flippedCards = new Set();
       navigate('study-tool');
     };
+    const recBtn = document.getElementById('btnOpenReciteTool');
+    if (recBtn) {
+      recBtn.onclick = () => navigate('recite-hub');
+    }
     document.querySelectorAll('.start-mode-btn').forEach((btn) => {
       btn.onclick = () => startQuizSession(passage.id, btn.dataset.mode);
     });
