@@ -275,7 +275,7 @@
     root.innerHTML = `
       <div class="home-wrap">
         <section class="home-hero">
-          <div class="crest-large">魁</div>
+          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=16" alt="魁" class="crest-kui-img" /></div>
           <div class="home-kicker">⚔️ HKDSE 中國語文科卷一甲部 ・ 龍門金榜奪星殿</div>
           <h1 class="home-title">強心法 <span class="accent">之</span> 強攻十二篇</h1>
           <p class="home-creator">創建者：Y K Cho</p>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'qxf-12-passages-v15';
+const CACHE_NAME = 'qxf-12-passages-v16';
 const ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const ASSETS = [
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
   './icons/favicon-32.png',
+  './icons/crest-kui-gold.png',
   './css/styles.css',
   './js/config.js',
   './js/teacher_seal.js',

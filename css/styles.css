@@ -1825,3 +1825,26 @@ button, input, select, textarea { font-family: inherit; }
   color: #fff;
   border: none;
 }
+
+/* v16：首頁與頂部導覽列「金底墨黑書法魁字」徽章圖片樣式 */
+.crest-img-wrap {
+  overflow: hidden;
+  padding: 0 !important;
+}
+.crest-large.crest-img-wrap {
+  width: 88px;
+  height: 88px;
+  border-radius: 22px;
+  box-shadow: 0 10px 28px rgba(245, 200, 66, 0.34), 0 0 0 2px rgba(253, 230, 138, 0.45);
+}
+.brand-seal.crest-img-wrap {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+.crest-kui-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
