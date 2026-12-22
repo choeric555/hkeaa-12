@@ -1,33 +1,33 @@
 {
   "name": "強心法 之 強攻十二篇",
-  "short_name": "強攻十二篇",
+  "short_name": "強攻12篇",
   "description": "HKDSE 中國語文科卷一甲部十二篇指定文言篇章互動溫習與遊戲平台",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#faf3e3",
-  "theme_color": "#131b3a",
+  "background_color": "#51121a",
+  "theme_color": "#51121a",
   "lang": "zh-HK",
   "icons": [
     {
-      "src": "icons/icon-192.png?v=13",
+      "src": "icons/icon-192.png?v=15",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icons/icon-512.png?v=13",
+      "src": "icons/icon-512.png?v=15",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icons/icon-maskable-512.png?v=13",
+      "src": "icons/icon-maskable-512.png?v=15",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "icons/apple-touch-icon.png?v=13",
+      "src": "icons/apple-touch-icon.png?v=15",
       "sizes": "180x180",
       "type": "image/png"
     }
