@@ -436,6 +436,391 @@
       return mem.adminData.records || [];
     },
 
+    // ---- 老師／超級管理員專屬：實名「龍門金榜＆爭霸」計算（直接基於已授權的實名名單與紀錄，絕不影響公開匿名榜） ----
+    getRecordsForStudent(studentObj) {
+      if (!studentObj) return [];
+      const stuId = normalizeStr(studentObj.id);
+      const stuKey = this.getStudentKey(studentObj);
+      return (mem.adminData.records || [])
+        .filter((r) => {
+          if (!r || r.role === 'guest') return false;
+          if (stuId && normalizeStr(r.studentId) === stuId) return true;
+          return this.getStudentKey(r) === stuKey;
+        })
+        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    },
+
+    computeTeacherLeaderboards(classFilter) {
+      const students = mem.adminData.students || [];
+      const records = (mem.adminData.records || []).filter((r) => r && r.role !== 'guest');
+      const clsFilter = normalizeStr(classFilter).toUpperCase();
+      const filterByClass = clsFilter && clsFilter !== 'ALL';
+
+      const stuById = {};
+      const stuByKey = {};
+      students.forEach((s) => {
+        if (s.id) stuById[s.id] = s;
+        stuByKey[this.getStudentKey(s)] = s;
+      });
+
+      const allByKey = {};
+      records.forEach((r) => {
+        const s = (r.studentId && stuById[r.studentId]) || stuByKey[this.getStudentKey(r)] || null;
+        const rawKey = s ? this.getStudentKey(s) : this.getStudentKey(r);
+        if (!allByKey[rawKey]) {
+          allByKey[rawKey] = {
+            studentKey: rawKey,
+            studentId: (s && s.id) || r.studentId || '',
+            year: (s && s.year) || normalizeYear(r.year),
+            className: ((s && s.className) || normalizeStr(r.className)).toUpperCase() || '-',
+            classNo: normalizeClassNo((s && s.classNo) || r.classNo) || '-',
+            fullName: normalizeStr((s && s.fullName) || r.fullName) || '同學',
+            nickname: normalizeStr(s && s.nickname),
+            records: []
+          };
+        }
+        allByKey[rawKey].records.push(r);
+      });
+
+      const toHkDate = QXF.Honors ? QXF.Honors.getHkDateStr : (x) => new Date(x || Date.now()).toISOString().slice(0, 10);
+      const weekStart = QXF.Honors ? QXF.Honors.getHkWeekStartStr() : toHkDate();
+
+      Object.keys(allByKey).forEach((k) => {
+        const entry = allByKey[k];
+        entry.fullXp = entry.records.reduce((sum, r) => sum + Number(r.pointsEarned || 0), 0);
+        const rk = this.getRankInfo(entry.fullXp).current;
+        entry.rankTitle = rk.title;
+        entry.rankIcon = rk.icon;
+        entry.streak = QXF.Honors
+          ? QXF.Honors.computeStreak(entry.records)
+          : { currentStreak: 0, bestStreak: 0, activeDays: 0, activeToday: false };
+        entry.improvement = QXF.Honors
+          ? QXF.Honors.computeImprovement(entry.records)
+          : { hasImprovement: false, bestDelta: 0 };
+      });
+
+      const matchesClass = (entry) => !filterByClass || entry.className === clsFilter;
+
+      const buildScopeList = (scope) => {
+        const rows = [];
+        Object.keys(allByKey).forEach((k) => {
+          const entry = allByKey[k];
+          if (!matchesClass(entry)) return;
+          const filtered = entry.records.filter((r) => {
+            if (scope === 'all') return true;
+            if (scope === 'weekly') return toHkDate(r.timestamp) >= weekStart;
+            if (scope === 'blitz') return r.modeId === 'blitz-60' && r.qualified !== false && !r.suspicious;
+            if (scope === 'exam') return r.modeId === 'cross-exam' || r.modeId === 'comprehensive';
+            return r.passageId === scope;
+          });
+          if (!filtered.length) return;
+
+          let totalPoints = 0;
+          let accSum = 0;
+          let bestPct = 0;
+          let bestTime = Infinity;
+          let bestBlitzScore = 0;
+          let bestExamAcc = 0;
+          let bestStreak = 0;
+
+          filtered.forEach((r) => {
+            totalPoints += Number(r.pointsEarned || 0);
+            const a = Number(r.accuracy || 0);
+            accSum += a;
+            if (a > bestPct) bestPct = a;
+            const d = Number(r.durationSec || 0);
+            if (d > 0 && d < bestTime) bestTime = d;
+            if (r.modeId === 'blitz-60' && Number(r.score || 0) > bestBlitzScore) {
+              bestBlitzScore = Number(r.score || 0);
+            }
+            if ((r.modeId === 'cross-exam' || r.modeId === 'comprehensive') && a > bestExamAcc) {
+              bestExamAcc = a;
+            }
+            const m = String(r.modeTitle || '').match(/最高\s*(\d+)\s*連勝/);
+            if (m && Number(m[1]) > bestStreak) bestStreak = Number(m[1]);
+          });
+
+          rows.push({
+            studentId: entry.studentId,
+            studentKey: entry.studentKey,
+            fullName: entry.fullName,
+            nickname: entry.nickname,
+            className: entry.className,
+            classNo: entry.classNo,
+            year: entry.year,
+            totalPoints,
+            avgAcc: Math.round(accSum / filtered.length),
+            bestPct: Math.round(bestPct),
+            attempts: filtered.length,
+            bestTimeSec: Number.isFinite(bestTime) ? bestTime : 0,
+            bestBlitzScore,
+            bestExamAcc: Math.round(bestExamAcc),
+            bestStreak,
+            currentStreak: entry.streak.currentStreak,
+            rankIcon: entry.rankIcon,
+            rankTitle: entry.rankTitle
+          });
+        });
+
+        if (scope === 'blitz') {
+          rows.sort((a, b) => b.bestBlitzScore - a.bestBlitzScore || b.avgAcc - a.avgAcc || b.totalPoints - a.totalPoints);
+        } else if (scope === 'exam') {
+          rows.sort((a, b) => b.bestExamAcc - a.bestExamAcc || b.totalPoints - a.totalPoints);
+        } else {
+          rows.sort((a, b) => b.totalPoints - a.totalPoints || b.avgAcc - a.avgAcc || a.bestTimeSec - b.bestTimeSec);
+        }
+        return rows;
+      };
+
+      const improvement = [];
+      Object.keys(allByKey).forEach((k) => {
+        const entry = allByKey[k];
+        if (!matchesClass(entry)) return;
+        if (!entry.improvement || !entry.improvement.hasImprovement || !entry.improvement.bestDelta) return;
+        improvement.push({
+          studentId: entry.studentId,
+          studentKey: entry.studentKey,
+          fullName: entry.fullName,
+          nickname: entry.nickname,
+          className: entry.className,
+          classNo: entry.classNo,
+          delta: Math.round(entry.improvement.bestDelta),
+          baselineAcc: Math.round(entry.improvement.baselineAcc),
+          bestAcc: Math.round(entry.improvement.bestAcc),
+          passageTitle: entry.improvement.passageTitle,
+          attemptsOnPassage: entry.improvement.attemptsOnPassage,
+          totalAttempts: entry.records.length,
+          rankIcon: entry.rankIcon,
+          rankTitle: entry.rankTitle
+        });
+      });
+      improvement.sort((a, b) => b.delta - a.delta || b.bestAcc - a.bestAcc || b.totalAttempts - a.totalAttempts);
+
+      const streak = [];
+      Object.keys(allByKey).forEach((k) => {
+        const entry = allByKey[k];
+        if (!matchesClass(entry)) return;
+        if (!entry.streak.activeDays) return;
+        streak.push({
+          studentId: entry.studentId,
+          studentKey: entry.studentKey,
+          fullName: entry.fullName,
+          nickname: entry.nickname,
+          className: entry.className,
+          classNo: entry.classNo,
+          currentStreak: entry.streak.currentStreak,
+          bestStreak: entry.streak.bestStreak,
+          activeDays: entry.streak.activeDays,
+          activeToday: entry.streak.activeToday,
+          totalXp: entry.fullXp,
+          rankIcon: entry.rankIcon,
+          rankTitle: entry.rankTitle
+        });
+      });
+      streak.sort((a, b) => b.currentStreak - a.currentStreak || b.bestStreak - a.bestStreak || b.activeDays - a.activeDays || b.totalXp - a.totalXp);
+
+      // 班際爭霸（始終比較所有班別，本班領袖顯示真實全名＋學號）
+      const classMap = {};
+      Object.keys(allByKey).forEach((k) => {
+        const entry = allByKey[k];
+        const cls = entry.className || '未分班';
+        if (!classMap[cls]) {
+          classMap[cls] = {
+            className: cls,
+            totalXp: 0,
+            activeStudents: 0,
+            attempts: 0,
+            accSum: 0,
+            topStudent: { name: '-', classNo: '', studentId: '', xp: -1 }
+          };
+        }
+        const c = classMap[cls];
+        c.totalXp += entry.fullXp;
+        c.activeStudents += 1;
+        c.attempts += entry.records.length;
+        entry.records.forEach((r) => { c.accSum += Number(r.accuracy || 0); });
+        if (entry.fullXp >= c.topStudent.xp) {
+          c.topStudent = { name: entry.fullName, classNo: entry.classNo, studentId: entry.studentId, xp: entry.fullXp };
+        }
+      });
+      const classRankings = Object.keys(classMap)
+        .map((cls) => {
+          const c = classMap[cls];
+          return {
+            className: c.className,
+            totalXp: c.totalXp,
+            activeStudents: c.activeStudents,
+            attempts: c.attempts,
+            avgAccuracy: c.attempts ? Math.round(c.accSum / c.attempts) : 0,
+            topStudent: c.topStudent
+          };
+        })
+        .sort((a, b) => b.totalXp - a.totalXp || b.avgAccuracy - a.avgAccuracy);
+
+      return {
+        weekStart,
+        scopes: {
+          all: buildScopeList('all'),
+          weekly: buildScopeList('weekly'),
+          blitz: buildScopeList('blitz'),
+          exam: buildScopeList('exam'),
+          yueyang: buildScopeList('yueyang'),
+          lunyu: buildScopeList('lunyu'),
+          lianpo: buildScopeList('lianpo')
+        },
+        improvement,
+        streak,
+        classRankings
+      };
+    },
+
+    // ---- 老師／超級管理員專屬：學生「榮譽狀＆專屬徽章」實名獲取狀況總覽 ----
+    computeTeacherHonorsOverview(opts) {
+      const options = opts || {};
+      const clsFilter = normalizeStr(options.className).toUpperCase();
+      const stuIdFilter = normalizeStr(options.studentId);
+      const certFilter = normalizeStr(options.certId);
+      const statusFilter = normalizeStr(options.status || 'ALL');
+      const keyword = normalizeStr(options.keyword).toLowerCase();
+
+      const roster = mem.adminData.students || [];
+      const records = (mem.adminData.records || []).filter((r) => r && r.role !== 'guest');
+
+      const stuMap = new Map();
+      const idToKey = new Map();
+
+      roster.forEach((s) => {
+        const key = this.getStudentKey(s);
+        const item = {
+          id: s.id || key,
+          studentKey: key,
+          year: normalizeYear(s.year),
+          className: normalizeStr(s.className).toUpperCase() || '-',
+          classNo: normalizeClassNo(s.classNo) || '-',
+          fullName: normalizeStr(s.fullName) || '同學',
+          nickname: normalizeStr(s.nickname),
+          email: normalizeStr(s.email),
+          records: []
+        };
+        stuMap.set(key, item);
+        if (s.id) idToKey.set(s.id, key);
+      });
+
+      records.forEach((r) => {
+        let key = r.studentId && idToKey.get(r.studentId);
+        if (!key) {
+          const rk = this.getStudentKey(r);
+          if (stuMap.has(rk)) {
+            key = rk;
+          } else {
+            key = rk;
+            const fallback = {
+              id: r.studentId || rk,
+              studentKey: rk,
+              year: normalizeYear(r.year),
+              className: normalizeStr(r.className).toUpperCase() || '-',
+              classNo: normalizeClassNo(r.classNo) || '-',
+              fullName: normalizeStr(r.fullName) || '同學',
+              nickname: '',
+              email: '',
+              records: []
+            };
+            stuMap.set(rk, fallback);
+            if (r.studentId) idToKey.set(r.studentId, rk);
+          }
+        }
+        stuMap.get(key).records.push(r);
+      });
+
+      const certTemplates = (QXF.Honors && QXF.Honors.CERTIFICATES) || [];
+      const badgeTemplates = (QXF.Honors && QXF.Honors.BADGES) || [];
+
+      const evaluatedAll = Array.from(stuMap.values()).map((s) => {
+        const honors = QXF.Honors
+          ? QXF.Honors.evaluateHonors(s.records, { clearedMistakesAll: this.hasClearedAllMistakes(s.studentKey) })
+          : { metrics: { xp: 0, attempts: s.records.length, currentStreak: 0, bestStreak: 0, bestPct: 0, bestByPassage: {} }, badges: [], unlockedBadges: [], certificates: [], unlockedCertificates: [] };
+        const rankInfo = this.getRankInfo(honors.metrics.xp);
+        return {
+          id: s.id,
+          studentKey: s.studentKey,
+          year: s.year,
+          className: s.className,
+          classNo: s.classNo,
+          fullName: s.fullName,
+          nickname: s.nickname,
+          xp: honors.metrics.xp,
+          attempts: honors.metrics.attempts,
+          rankInfo,
+          honors,
+          unlockedCertCount: honors.unlockedCertificates.length,
+          unlockedBadgeCount: honors.unlockedBadges.length
+        };
+      });
+
+      // 先依班別／特定學生／關鍵字過濾（供榮譽狀分佈統計使用）
+      const scopeFiltered = evaluatedAll.filter((item) => {
+        if (clsFilter && clsFilter !== 'ALL' && item.className !== clsFilter) return false;
+        if (stuIdFilter && stuIdFilter !== 'ALL' && item.id !== stuIdFilter && item.studentKey !== stuIdFilter) return false;
+        if (keyword) {
+          const hay = `${item.className} ${item.classNo} ${item.fullName} ${item.nickname}`.toLowerCase();
+          if (!hay.includes(keyword)) return false;
+        }
+        return true;
+      });
+
+      const certCounts = {};
+      certTemplates.forEach((c) => { certCounts[c.id] = 0; });
+      const badgeCounts = {};
+      badgeTemplates.forEach((b) => { badgeCounts[b.id] = 0; });
+
+      let totalUnlockedCerts = 0;
+      let totalUnlockedBadges = 0;
+      let earnedStudentsCount = 0;
+      let topStar = null;
+
+      scopeFiltered.forEach((item) => {
+        totalUnlockedCerts += item.unlockedCertCount;
+        totalUnlockedBadges += item.unlockedBadgeCount;
+        if (item.unlockedCertCount > 0 || item.unlockedBadgeCount > 0) earnedStudentsCount += 1;
+        item.honors.unlockedCertificates.forEach((c) => { certCounts[c.id] = (certCounts[c.id] || 0) + 1; });
+        item.honors.unlockedBadges.forEach((b) => { badgeCounts[b.id] = (badgeCounts[b.id] || 0) + 1; });
+        if (!topStar || item.unlockedBadgeCount > topStar.unlockedBadgeCount || (item.unlockedBadgeCount === topStar.unlockedBadgeCount && item.xp > topStar.xp)) {
+          if (item.attempts > 0) topStar = item;
+        }
+      });
+
+      // 再依狀態及指定榮譽狀過濾列表
+      const items = scopeFiltered
+        .filter((item) => {
+          if (statusFilter === 'earned' && item.unlockedCertCount === 0 && item.unlockedBadgeCount === 0) return false;
+          if (statusFilter === 'cert-only' && item.unlockedCertCount === 0) return false;
+          if (statusFilter === 'inactive' && item.attempts > 0) return false;
+          if (certFilter && certFilter !== 'ALL') {
+            const hasCert = item.honors.unlockedCertificates.some((c) => c.id === certFilter);
+            if (!hasCert) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          if (b.unlockedCertCount !== a.unlockedCertCount) return b.unlockedCertCount - a.unlockedCertCount;
+          if (b.unlockedBadgeCount !== a.unlockedBadgeCount) return b.unlockedBadgeCount - a.unlockedBadgeCount;
+          if (b.xp !== a.xp) return b.xp - a.xp;
+          if (a.className !== b.className) return a.className.localeCompare(b.className);
+          return (parseInt(a.classNo, 10) || 999) - (parseInt(b.classNo, 10) || 999);
+        });
+
+      return {
+        items,
+        scopeCount: scopeFiltered.length,
+        earnedStudentsCount,
+        totalUnlockedCerts,
+        totalUnlockedBadges,
+        topStar,
+        certSummary: certTemplates.map((c) => Object.assign({}, c, { earnedCount: certCounts[c.id] || 0 })),
+        badgeSummary: badgeTemplates.map((b) => Object.assign({}, b, { earnedCount: badgeCounts[b.id] || 0 }))
+      };
+    },
+
     async refreshAdminData() {
       if (!this.isTokenValid()) return { ok: false, error: '登入階段已過期，請重新登入。' };
       const res = await apiPost('adminBootstrap', {});

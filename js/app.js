@@ -30,10 +30,20 @@
     flippedCards: new Set(),
     adminTab: 'analytics',
     teacherTab: 'records',
+    teacherLbScope: 'all',
+    teacherLbClass: 'ALL',
+    honorsFilters: {
+      className: 'ALL',
+      studentId: 'ALL',
+      certId: 'ALL',
+      status: 'ALL',
+      keyword: ''
+    },
     filters: {
       className: 'ALL',
       studentId: 'ALL',
-      passageId: 'ALL'
+      passageId: 'ALL',
+      keyword: ''
     }
   };
 
@@ -2923,29 +2933,85 @@
   }
 
   // =========================================================================
-  // 第三層（一般老師）：Viewer 權限（檢視學生表現 + 輸入學生電郵姓名）
+  // 第三層（一般老師）：Viewer 權限（實名學習紀錄、實名金榜＆爭霸、榮譽獲取狀況、新增學生）
   // =========================================================================
+  function getSortedClassesForTeacher(students, records) {
+    const set = new Set();
+    (students || []).forEach((s) => { if (s.className) set.add(String(s.className).toUpperCase()); });
+    (records || []).forEach((r) => { if (r.role !== 'guest' && r.className) set.add(String(r.className).toUpperCase()); });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'en'));
+  }
+
+  function getSortedStudentsForClass(students, className) {
+    const cls = String(className || 'ALL').toUpperCase();
+    return (students || [])
+      .filter((s) => cls === 'ALL' || String(s.className || '').toUpperCase() === cls)
+      .slice()
+      .sort((a, b) => {
+        const cCmp = String(a.className || '').localeCompare(String(b.className || ''), 'en');
+        if (cCmp !== 0) return cCmp;
+        return (parseInt(a.classNo, 10) || 999) - (parseInt(b.classNo, 10) || 999);
+      });
+  }
+
+  function jumpToTeacherRecordsView(root, isSuperAdmin, className, studentId) {
+    state.filters.className = className || 'ALL';
+    state.filters.studentId = studentId || 'ALL';
+    state.filters.passageId = 'ALL';
+    state.filters.keyword = '';
+    if (isSuperAdmin) {
+      state.adminTab = 'analytics';
+      renderSuperAdmin(root);
+    } else {
+      state.teacherTab = 'records';
+      renderGeneralTeacher(root);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function jumpToTeacherHonorsView(root, isSuperAdmin, className, studentId) {
+    state.honorsFilters.className = className || 'ALL';
+    state.honorsFilters.studentId = studentId || 'ALL';
+    state.honorsFilters.certId = 'ALL';
+    state.honorsFilters.status = 'ALL';
+    state.honorsFilters.keyword = '';
+    if (isSuperAdmin) {
+      state.adminTab = 'honors';
+      renderSuperAdmin(root);
+    } else {
+      state.teacherTab = 'honors';
+      renderGeneralTeacher(root);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function renderGeneralTeacher(root) {
     const user = state.user || { name: '一般老師', email: '' };
     const students = QXF.Storage.getStudents();
-    const records = filterRecords(QXF.Storage.getRecords());
+    const allRecords = QXF.Storage.getRecords();
+    const records = filterRecords(allRecords, students);
 
     root.innerHTML = `
       <div class="card mb-3">
-        <span class="badge badge-jade">一般老師介面（Viewer 唯讀權限）</span>
+        <span class="badge badge-jade">一般老師介面（Viewer 唯讀權限・實名檢視）</span>
         <h2 class="text-serif" style="margin:6px 0 4px;color:var(--indigo-900);">👩‍🏫 歡迎，${escapeHtml(user.name)}</h2>
-        <p class="text-muted" style="margin:0;">電郵：${escapeHtml(user.email)} ｜ 您可查看學生表現紀錄及新增學生電郵姓名，不可修訂小程式內容。</p>
+        <p class="text-muted" style="margin:0;">電郵：${escapeHtml(user.email)} ｜ 您可依班別或個別同學檢視實名學習紀錄、龍門金榜＆爭霸、榮譽狀與專屬徽章獲取狀況，並可新增學生資料。</p>
 
         <div class="tabs mt-3">
-          <button type="button" class="tab-btn ${state.teacherTab === 'records' ? 'active' : ''}" data-ttab="records">📊 檢視學生表現與紀錄</button>
+          <button type="button" class="tab-btn ${state.teacherTab === 'records' ? 'active' : ''}" data-ttab="records">📊 學習紀錄（按班／按同學）</button>
+          <button type="button" class="tab-btn ${state.teacherTab === 'leaderboard' ? 'active' : ''}" data-ttab="leaderboard">🏆 龍門金榜＆爭霸（實名）</button>
+          <button type="button" class="tab-btn ${state.teacherTab === 'honors' ? 'active' : ''}" data-ttab="honors">🏅 榮譽狀＆專屬徽章</button>
           <button type="button" class="tab-btn ${state.teacherTab === 'add-student' ? 'active' : ''}" data-ttab="add-student">➕ 輸入學生電郵及姓名</button>
         </div>
 
-        ${state.teacherTab === 'records' ? renderAnalyticsPaneHtml(records, students, false) : `
+        ${state.teacherTab === 'records' ? renderAnalyticsPaneHtml(records, students, allRecords, false) : ''}
+        ${state.teacherTab === 'leaderboard' ? renderTeacherLeaderboardPaneHtml(students, allRecords) : ''}
+        ${state.teacherTab === 'honors' ? renderTeacherHonorsPaneHtml(students, allRecords) : ''}
+        ${state.teacherTab === 'add-student' ? `
           <div class="grid-2">
             <div class="card-subtle">
               <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">新增學生登入資料</h3>
-              <p class="text-muted">輸入學生電郵及姓名後，學生即可使用年份・班別・學號＋5 位數密碼登入本程式。</p>
+              <p class="text-muted">輸入學生電郵及姓名後，學生即可使用年份・班別・學號＋密碼登入本程式。</p>
               <div class="form-group">
                 <label class="form-label">學生姓名 *</label>
                 <input class="input" id="gtStuName" placeholder="例如：吳思琪" />
@@ -2994,14 +3060,16 @@
               </div>
             </div>
           </div>
-        `}
+        ` : ''}
       </div>
     `;
 
     document.querySelectorAll('[data-ttab]').forEach((btn) => {
       btn.onclick = () => { state.teacherTab = btn.dataset.ttab; renderGeneralTeacher(root); };
     });
-    bindFilterEvents(() => renderGeneralTeacher(root));
+    bindFilterEvents(root, () => renderGeneralTeacher(root), false);
+    bindTeacherLeaderboardEvents(root, () => renderGeneralTeacher(root), false);
+    bindTeacherHonorsEvents(root, () => renderGeneralTeacher(root), false);
 
     root.querySelectorAll('.clear-nick-btn').forEach((btn) => {
       btn.onclick = async () => {
@@ -3037,30 +3105,34 @@
   }
 
   // =========================================================================
-  // 第三層（超級管理員）：完整管理後台
+  // 第三層（超級管理員）：完整管理後台（含實名金榜＆爭霸、榮譽獲取狀況與聯動學習紀錄）
   // =========================================================================
   function renderSuperAdmin(root) {
     const students = QXF.Storage.getStudents();
     const teachers = QXF.Storage.getTeachers();
     const allRecords = QXF.Storage.getRecords();
-    const filteredRecords = filterRecords(allRecords);
+    const filteredRecords = filterRecords(allRecords, students);
     const settings = QXF.Storage.getSettings();
 
     root.innerHTML = `
       <div class="card mb-3">
-        <span class="badge badge-red">👑 超級管理員專區</span>
+        <span class="badge badge-red">👑 超級管理員專區（實名檢視）</span>
         <h2 class="text-serif" style="margin:6px 0 4px;color:var(--indigo-900);">強攻十二篇 — 超級管理後台</h2>
-        <p class="text-muted" style="margin:0;">管理學生與老師名單、查看班別及個人成績報告、一鍵匯出 CSV／TXT 及管理 Google Drive 雲端同步。</p>
+        <p class="text-muted" style="margin:0;">實名檢視龍門金榜＆爭霸、學生榮譽狀與徽章獲取狀況、依班別或個別同學查閱學習紀錄、管理名單及匯出報告。</p>
 
         <div class="tabs mt-3">
-          <button type="button" class="tab-btn ${state.adminTab === 'analytics' ? 'active' : ''}" data-atab="analytics">📊 成績總覽與匯出</button>
-          <button type="button" class="tab-btn ${state.adminTab === 'students' ? 'active' : ''}" data-atab="students">🎓 學生名單管理（${students.length}）</button>
-          <button type="button" class="tab-btn ${state.adminTab === 'teachers' ? 'active' : ''}" data-atab="teachers">👩‍🏫 一般老師登記（${teachers.length}）</button>
-          <button type="button" class="tab-btn ${state.adminTab === 'settings' ? 'active' : ''}" data-atab="settings">⚙️ 雲端同步與系統設定</button>
+          <button type="button" class="tab-btn ${state.adminTab === 'analytics' ? 'active' : ''}" data-atab="analytics">📊 學習紀錄與匯出</button>
+          <button type="button" class="tab-btn ${state.adminTab === 'leaderboard' ? 'active' : ''}" data-atab="leaderboard">🏆 龍門金榜＆爭霸（實名）</button>
+          <button type="button" class="tab-btn ${state.adminTab === 'honors' ? 'active' : ''}" data-atab="honors">🏅 榮譽狀＆專屬徽章</button>
+          <button type="button" class="tab-btn ${state.adminTab === 'students' ? 'active' : ''}" data-atab="students">🎓 學生名單（${students.length}）</button>
+          <button type="button" class="tab-btn ${state.adminTab === 'teachers' ? 'active' : ''}" data-atab="teachers">👩‍🏫 一般老師（${teachers.length}）</button>
+          <button type="button" class="tab-btn ${state.adminTab === 'settings' ? 'active' : ''}" data-atab="settings">⚙️ 雲端設定</button>
         </div>
 
         <div id="adminPane">
-          ${state.adminTab === 'analytics' ? renderAnalyticsPaneHtml(filteredRecords, students, true) : ''}
+          ${state.adminTab === 'analytics' ? renderAnalyticsPaneHtml(filteredRecords, students, allRecords, true) : ''}
+          ${state.adminTab === 'leaderboard' ? renderTeacherLeaderboardPaneHtml(students, allRecords) : ''}
+          ${state.adminTab === 'honors' ? renderTeacherHonorsPaneHtml(students, allRecords) : ''}
           ${state.adminTab === 'students' ? renderAdminStudentsHtml(students) : ''}
           ${state.adminTab === 'teachers' ? renderAdminTeachersHtml(teachers) : ''}
           ${state.adminTab === 'settings' ? renderAdminSettingsHtml(settings) : ''}
@@ -3071,57 +3143,173 @@
     document.querySelectorAll('[data-atab]').forEach((btn) => {
       btn.onclick = () => { state.adminTab = btn.dataset.atab; renderSuperAdmin(root); };
     });
-    bindFilterEvents(() => renderSuperAdmin(root));
+    bindFilterEvents(root, () => renderSuperAdmin(root), true);
+    bindTeacherLeaderboardEvents(root, () => renderSuperAdmin(root), true);
+    bindTeacherHonorsEvents(root, () => renderSuperAdmin(root), true);
     bindAdminActions(root, filteredRecords);
   }
 
-  function filterRecords(records) {
-    return records.filter((r) => {
-      if (state.filters.className !== 'ALL' && (r.className || '') !== state.filters.className) return false;
-      if (state.filters.studentId !== 'ALL' && (r.studentId || '') !== state.filters.studentId) return false;
+  function filterRecords(records, students) {
+    const cls = String(state.filters.className || 'ALL').toUpperCase();
+    const targetStuId = state.filters.studentId || 'ALL';
+    const kw = String(state.filters.keyword || '').trim().toLowerCase();
+    let targetStuKey = '';
+    if (targetStuId !== 'ALL') {
+      const stu = (students || []).find((s) => s.id === targetStuId || QXF.Storage.getStudentKey(s) === targetStuId);
+      if (stu) targetStuKey = QXF.Storage.getStudentKey(stu);
+    }
+
+    return (records || []).filter((r) => {
+      if (cls !== 'ALL' && String(r.className || '').toUpperCase() !== cls) return false;
+      if (targetStuId !== 'ALL') {
+        const matchId = r.studentId && r.studentId === targetStuId;
+        const matchKey = targetStuKey && QXF.Storage.getStudentKey(r) === targetStuKey;
+        const matchRawKey = QXF.Storage.getStudentKey(r) === targetStuId;
+        if (!matchId && !matchKey && !matchRawKey) return false;
+      }
       if (state.filters.passageId !== 'ALL' && (r.passageId || '') !== state.filters.passageId) return false;
+      if (kw) {
+        const hay = `${r.fullName || ''} ${r.className || ''} ${r.classNo || ''} ${r.passageTitle || ''} ${r.modeTitle || ''}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
       return true;
     });
   }
 
-  function renderAnalyticsPaneHtml(records, students, canExport) {
-    const classSet = Array.from(new Set(students.map((s) => s.className).filter(Boolean)));
+  function renderAnalyticsPaneHtml(records, students, allRecords, canExport) {
+    const classSet = getSortedClassesForTeacher(students, allRecords);
+    const studentsInScope = getSortedStudentsForClass(students, state.filters.className);
     const avgAcc = records.length ? Math.round(records.reduce((a, b) => a + Number(b.accuracy || 0), 0) / records.length) : 0;
+    const totalXp = records.reduce((a, b) => a + Number(b.pointsEarned || 0), 0);
+    const activeStudentCount = new Set(records.filter((r) => r.role !== 'guest').map((r) => r.studentId || QXF.Storage.getStudentKey(r))).size;
+
+    // 判斷是否選定單一學生，生成專屬實名學習檔案摘要卡
+    let selectedStudentCardHtml = '';
+    if (state.filters.studentId !== 'ALL') {
+      const stu = (students || []).find((s) => s.id === state.filters.studentId || QXF.Storage.getStudentKey(s) === state.filters.studentId);
+      if (stu) {
+        const stuAllRecs = QXF.Storage.getRecordsForStudent(stu);
+        const honors = QXF.Honors
+          ? QXF.Honors.evaluateHonors(stuAllRecs, { clearedMistakesAll: QXF.Storage.hasClearedAllMistakes(QXF.Storage.getStudentKey(stu)) })
+          : { metrics: { xp: 0, attempts: stuAllRecs.length, currentStreak: 0, bestStreak: 0, bestByPassage: {} }, unlockedCertificates: [], unlockedBadges: [], certificates: [], badges: [] };
+        const rk = QXF.Storage.getRankInfo(honors.metrics.xp).current;
+        const stuAvg = stuAllRecs.length ? Math.round(stuAllRecs.reduce((s, r) => s + Number(r.accuracy || 0), 0) / stuAllRecs.length) : 0;
+        const bp = honors.metrics.bestByPassage || {};
+        selectedStudentCardHtml = `
+          <div class="teacher-student-summary mb-3">
+            <div class="flex-between" style="align-items:flex-start;">
+              <div>
+                <div class="flex-gap" style="gap:8px;">
+                  <strong class="text-serif" style="font-size:1.2rem;color:var(--indigo-900);">🎓 ${escapeHtml(stu.fullName)}</strong>
+                  <span class="badge badge-indigo">${escapeHtml(stu.year)} ${escapeHtml(stu.className)} 班（${escapeHtml(stu.classNo)}號）</span>
+                  <span class="badge badge-gold">${rk.icon} ${escapeHtml(rk.title)}</span>
+                  ${stu.nickname ? `<span class="badge badge-muted">金榜暱稱：${escapeHtml(stu.nickname)}</span>` : ''}
+                </div>
+                <div class="text-muted mt-1" style="font-size:0.84rem;">
+                  累計 <strong>${stuAllRecs.length}</strong> 場 ・ 功名積分 <strong>${honors.metrics.xp} XP</strong> ・ 平均準確率 <strong>${stuAvg}%</strong> ・ 連續打卡 <strong>🔥 ${honors.metrics.currentStreak || 0} 天</strong>（最長 ${honors.metrics.bestStreak || 0} 天）
+                </div>
+                <div class="flex-gap mt-2" style="gap:6px;">
+                  <span class="badge ${bp.yueyang >= 80 ? 'badge-jade' : 'badge-muted'}">🏯 岳陽樓記最高：${bp.yueyang ? bp.yueyang + '%' : '未做'}</span>
+                  <span class="badge ${bp.lunyu >= 80 ? 'badge-jade' : 'badge-muted'}">📜 論仁論孝最高：${bp.lunyu ? bp.lunyu + '%' : '未做'}</span>
+                  <span class="badge ${bp.lianpo >= 80 ? 'badge-jade' : 'badge-muted'}">🛡️ 廉頗藺相如最高：${bp.lianpo ? bp.lianpo + '%' : '未做'}</span>
+                  <span class="badge badge-gold">📜 榮譽狀：${honors.unlockedCertificates.length}/${honors.certificates.length}</span>
+                  <span class="badge badge-indigo">🏅 徽章：${honors.unlockedBadges.length}/${honors.badges.length}</span>
+                </div>
+              </div>
+              <div class="flex-gap">
+                <button type="button" class="btn btn-gold btn-sm btn-jump-stu-honors" data-cls="${escapeHtml(stu.className)}" data-sid="${escapeHtml(stu.id || QXF.Storage.getStudentKey(stu))}">🏅 查看榮譽狀＆徽章詳情</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnBackToClassAll">↩ 返回全班紀錄</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+    } else if (state.filters.className !== 'ALL' && studentsInScope.length > 0) {
+      // 選定特定班別時，顯示本班全員快捷點選列表（誰有練習、誰尚未開始一目了然）
+      const countByStu = {};
+      const xpByStu = {};
+      (allRecords || []).forEach((r) => {
+        if (r.role === 'guest') return;
+        const k = r.studentId || QXF.Storage.getStudentKey(r);
+        countByStu[k] = (countByStu[k] || 0) + 1;
+        xpByStu[k] = (xpByStu[k] || 0) + Number(r.pointsEarned || 0);
+        const k2 = QXF.Storage.getStudentKey(r);
+        if (k2 !== k) {
+          countByStu[k2] = (countByStu[k2] || 0) + 1;
+          xpByStu[k2] = (xpByStu[k2] || 0) + Number(r.pointsEarned || 0);
+        }
+      });
+      const practicedCount = studentsInScope.filter((s) => (countByStu[s.id] || countByStu[QXF.Storage.getStudentKey(s)] || 0) > 0).length;
+      const participationPct = Math.round((practicedCount / studentsInScope.length) * 100);
+      selectedStudentCardHtml = `
+        <div class="card-subtle mb-3" style="border-left:4px solid var(--indigo);">
+          <div class="flex-between mb-2">
+            <div>
+              <strong class="text-serif" style="color:var(--indigo-900);font-size:1.05rem;">🏫 ${escapeHtml(state.filters.className)} 班學習參與概覽</strong>
+              <span class="badge badge-jade" style="margin-left:8px;">已參與 ${practicedCount} / ${studentsInScope.length} 人（${participationPct}%）</span>
+            </div>
+            <button type="button" class="btn btn-gold btn-sm btn-jump-cls-honors" data-cls="${escapeHtml(state.filters.className)}">🏅 查看本班榮譽＆徽章狀況</button>
+          </div>
+          <div class="text-muted mb-2" style="font-size:0.8rem;">點擊以下任一同學姓名，即可即時切換只查看該同學的個人學習紀錄（淺灰表示尚未開始練習）：</div>
+          <div class="class-roster-chips">
+            ${studentsInScope.map((s) => {
+              const sid = s.id || QXF.Storage.getStudentKey(s);
+              const cnt = countByStu[s.id] || countByStu[QXF.Storage.getStudentKey(s)] || 0;
+              const xp = xpByStu[s.id] || xpByStu[QXF.Storage.getStudentKey(s)] || 0;
+              return `
+                <button type="button" class="roster-stu-chip ${cnt > 0 ? 'active' : 'idle'}" data-sid="${escapeHtml(sid)}">
+                  <span class="chip-no">${escapeHtml(s.classNo)}</span>
+                  <strong>${escapeHtml(s.fullName)}</strong>
+                  <span class="chip-meta">${cnt > 0 ? `${cnt}場・${xp}分` : '未做'}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
 
     return `
-      <div class="grid-3 mb-3">
+      <div class="grid-4 mb-3">
         <div class="card-subtle">
           <div class="text-muted">符合條件紀錄數</div>
-          <div class="text-serif" style="font-size:1.5rem;font-weight:900;color:var(--indigo-900);">${records.length} 筆</div>
+          <div class="text-serif" style="font-size:1.45rem;font-weight:900;color:var(--indigo-900);">${records.length} 筆</div>
         </div>
         <div class="card-subtle">
           <div class="text-muted">平均準確率</div>
-          <div class="text-serif" style="font-size:1.5rem;font-weight:900;color:var(--jade);">${avgAcc}%</div>
+          <div class="text-serif" style="font-size:1.45rem;font-weight:900;color:var(--jade);">${avgAcc}%</div>
         </div>
         <div class="card-subtle">
-          <div class="text-muted">已建檔學生人數</div>
-          <div class="text-serif" style="font-size:1.5rem;font-weight:900;color:var(--gold);">${students.length} 人</div>
+          <div class="text-muted">範圍累計積分</div>
+          <div class="text-serif" style="font-size:1.45rem;font-weight:900;color:var(--gold);">${totalXp} XP</div>
+        </div>
+        <div class="card-subtle">
+          <div class="text-muted">有紀錄學生／範圍名單</div>
+          <div class="text-serif" style="font-size:1.45rem;font-weight:900;color:var(--indigo-700);">${activeStudentCount} / ${studentsInScope.length} 人</div>
         </div>
       </div>
 
       <div class="card-subtle mb-3">
-        <div class="grid-3" style="gap:10px;">
+        <div class="grid-4" style="gap:10px;">
           <div class="form-group" style="margin-bottom:0;">
-            <label class="form-label">篩選班別</label>
+            <label class="form-label">① 選擇查看某班</label>
             <select class="select" id="fltClass">
-              <option value="ALL">全部班別</option>
-              ${classSet.map((c) => `<option value="${escapeHtml(c)}" ${state.filters.className === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+              <option value="ALL">全部班別（${classSet.length} 班）</option>
+              ${classSet.map((c) => `<option value="${escapeHtml(c)}" ${state.filters.className === c ? 'selected' : ''}>${escapeHtml(c)} 班</option>`).join('')}
             </select>
           </div>
           <div class="form-group" style="margin-bottom:0;">
-            <label class="form-label">篩選特定學生</label>
+            <label class="form-label">② 選擇查看某同學${state.filters.className !== 'ALL' ? `（${escapeHtml(state.filters.className)} 班）` : ''}</label>
             <select class="select" id="fltStudent">
-              <option value="ALL">全部學生</option>
-              ${students.map((s) => `<option value="${escapeHtml(s.id)}" ${state.filters.studentId === s.id ? 'selected' : ''}>${escapeHtml(s.className)}(${escapeHtml(s.classNo)}) ${escapeHtml(s.fullName)}</option>`).join('')}
+              <option value="ALL">${state.filters.className !== 'ALL' ? `全班同學（${studentsInScope.length} 人）` : `全部同學（${studentsInScope.length} 人）`}</option>
+              ${studentsInScope.map((s) => {
+                const sid = s.id || QXF.Storage.getStudentKey(s);
+                return `<option value="${escapeHtml(sid)}" ${state.filters.studentId === sid ? 'selected' : ''}>${escapeHtml(s.className)}(${escapeHtml(s.classNo)}) ${escapeHtml(s.fullName)}</option>`;
+              }).join('')}
             </select>
           </div>
           <div class="form-group" style="margin-bottom:0;">
-            <label class="form-label">篩選項目</label>
+            <label class="form-label">③ 篩選篇章／項目</label>
             <select class="select" id="fltPassage">
               <option value="ALL">全部篇章／競技場</option>
               <option value="yueyang" ${state.filters.passageId === 'yueyang' ? 'selected' : ''}>《岳陽樓記》</option>
@@ -3132,16 +3320,25 @@
               <option value="daily" ${state.filters.passageId === 'daily' ? 'selected' : ''}>今日強心 5 題</option>
             </select>
           </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">④ 快速搜尋姓名／模式</label>
+            <input class="input" id="fltKeyword" type="search" placeholder="輸入姓名、學號或模式…" value="${escapeHtml(state.filters.keyword || '')}" />
+          </div>
         </div>
 
-        ${canExport ? `
-          <div class="flex-gap mt-2">
-            <button type="button" class="btn btn-jade btn-sm" id="btnExportCsv">📥 匯出 CSV（Google Sheet / Excel）</button>
-            <button type="button" class="btn btn-outline btn-sm" id="btnExportTxt">📄 匯出文字報告 (.txt)</button>
-            <button type="button" class="btn btn-primary btn-sm" id="btnBackupDrive">☁️ 備份報告到 Google Drive</button>
-          </div>
-        ` : ''}
+        <div class="flex-between mt-2">
+          <button type="button" class="btn btn-outline btn-sm" id="btnResetFilters">↺ 重設全部篩選</button>
+          ${canExport ? `
+            <div class="flex-gap">
+              <button type="button" class="btn btn-jade btn-sm" id="btnExportCsv">📥 匯出 CSV（Google Sheet / Excel）</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btnExportTxt">📄 匯出文字報告 (.txt)</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btnBackupDrive">☁️ 備份報告到 Google Drive</button>
+            </div>
+          ` : ''}
+        </div>
       </div>
+
+      ${selectedStudentCardHtml}
 
       <div class="table-wrap">
         <table class="data-table">
@@ -3151,7 +3348,11 @@
               <tr class="${r.suspicious ? 'row-suspicious' : ''}">
                 <td>${escapeHtml(new Date(r.timestamp).toLocaleString('zh-HK'))}</td>
                 <td>${escapeHtml(r.className || '-')}(${escapeHtml(r.classNo || '-')})</td>
-                <td><strong>${escapeHtml(r.fullName || '同學')}</strong></td>
+                <td>
+                  <button type="button" class="link-stu-name" data-cls="${escapeHtml(r.className || 'ALL')}" data-sid="${escapeHtml(r.studentId || QXF.Storage.getStudentKey(r))}" title="點擊只查看此同學的學習紀錄">
+                    <strong>${escapeHtml(r.fullName || '同學')}</strong>
+                  </button>
+                </td>
                 <td>${escapeHtml(r.passageTitle)}</td>
                 <td>${escapeHtml(r.modeTitle)}</td>
                 <td><strong>${r.score} / ${r.maxScore}</strong></td>
@@ -3180,6 +3381,621 @@
         </table>
       </div>
     `;
+  }
+
+  // =========================================================================
+  // 老師／超級管理員專屬：實名「龍門金榜＆爭霸」（全名展示，不屏蔽）
+  // =========================================================================
+  function renderTeacherLeaderboardPaneHtml(students, allRecords) {
+    const classSet = getSortedClassesForTeacher(students, allRecords);
+    const lbData = QXF.Storage.computeTeacherLeaderboards(state.teacherLbClass);
+    const scope = state.teacherLbScope || 'all';
+
+    const scopeBtns = `
+      <div class="flex-gap" style="gap:6px;">
+        <button type="button" class="btn btn-sm ${scope === 'all' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="all">👑 個人總榜</button>
+        <button type="button" class="btn btn-sm ${scope === 'weekly' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="weekly">📅 本週新星榜</button>
+        <button type="button" class="btn btn-sm ${scope === 'improvement' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="improvement">📈 進步之星榜</button>
+        <button type="button" class="btn btn-sm ${scope === 'streak' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="streak">🔥 連續打卡榜</button>
+        <button type="button" class="btn btn-sm ${scope === 'class' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="class">⚔️ 班際爭霸</button>
+        <button type="button" class="btn btn-sm ${scope === 'blitz' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="blitz">⚡ 60秒極速榜</button>
+        <button type="button" class="btn btn-sm ${scope === 'exam' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="exam">🏆 跨篇大考榜</button>
+        <button type="button" class="btn btn-sm ${scope === 'yueyang' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="yueyang">🏯 岳陽樓記</button>
+        <button type="button" class="btn btn-sm ${scope === 'lunyu' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="lunyu">📜 論仁論孝</button>
+        <button type="button" class="btn btn-sm ${scope === 'lianpo' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="lianpo">🛡️ 廉頗藺相如</button>
+      </div>
+    `;
+
+    const headerBanner = `
+      <div class="teacher-realname-bar mb-3">
+        <div class="flex-between">
+          <div>
+            <strong>🔓 老師／管理員實名金榜模式（不屏蔽學生姓名）</strong>
+            <div style="font-size:0.83rem;margin-top:2px;">全榜展示學生真實中文全名與學號（並附註學生所設之金榜暱稱）；學生端公開榜仍維持匿名／遮罩私隱保護。</div>
+          </div>
+          <div class="flex-gap" style="gap:8px;">
+            <label for="tlbClassFilter" style="font-size:0.84rem;font-weight:700;color:var(--indigo-900);white-space:nowrap;">班別篩選：</label>
+            <select class="select" id="tlbClassFilter" style="width:auto;min-width:140px;padding:7px 10px;">
+              <option value="ALL" ${state.teacherLbClass === 'ALL' ? 'selected' : ''}>全部班別</option>
+              ${classSet.map((c) => `<option value="${escapeHtml(c)}" ${state.teacherLbClass === c ? 'selected' : ''}>${escapeHtml(c)} 班</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const rowActions = (row) => {
+      const sid = row.studentId || row.studentKey;
+      return `
+        <div class="flex-gap" style="gap:6px;">
+          <button type="button" class="btn btn-outline btn-sm tlb-jump-rec" data-cls="${escapeHtml(row.className)}" data-sid="${escapeHtml(sid)}">📊 學習紀錄</button>
+          <button type="button" class="btn btn-outline btn-sm tlb-jump-honors" data-cls="${escapeHtml(row.className)}" data-sid="${escapeHtml(sid)}">🏅 榮譽詳情</button>
+        </div>
+      `;
+    };
+
+    const nameBlock = (row) => `
+      <strong>${escapeHtml(row.fullName)}</strong>
+      <span class="badge badge-indigo">${escapeHtml(row.className)} (${escapeHtml(row.classNo)}號)</span>
+      ${row.nickname ? `<span class="badge badge-muted">暱稱：${escapeHtml(row.nickname)}</span>` : ''}
+      <span class="badge badge-gold">${row.rankIcon} ${escapeHtml(row.rankTitle)}</span>
+    `;
+
+    if (scope === 'improvement') {
+      const impList = lbData.improvement || [];
+      return `
+        ${headerBanner}
+        <div class="flex-between mb-3">
+          <div>
+            <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.22rem;">📈 進步之星榜（實名版）</h3>
+            <p class="text-muted" style="margin:4px 0 0;">同一篇章反覆溫習並顯著提升的同學（首場有效作答 ≥ 20%，同篇至少 2 場）。</p>
+          </div>
+          ${scopeBtns}
+        </div>
+        ${impList.length === 0 ? `<p class="text-muted" style="text-align:center;padding:28px 0;">目前條件下暫未有同篇進步紀錄。</p>` : impList.map((row, i) => {
+          const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
+          return `
+            <div class="rank-row">
+              <div class="rank-medal">${medal}</div>
+              <div class="rank-info">
+                <div class="rank-name">${nameBlock(row)}</div>
+                <div class="rank-sub">突破篇章：<strong>${escapeHtml(row.passageTitle)}</strong>（由 ${row.baselineAcc}% ➔ <strong>${row.bestAcc}%</strong>，共戰 ${row.attemptsOnPassage} 場）</div>
+              </div>
+              <div class="flex-gap" style="gap:8px;">
+                <span class="imp-delta-pill">📈 +${row.delta}%</span>
+                ${rowActions(row)}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      `;
+    }
+
+    if (scope === 'streak') {
+      const stList = lbData.streak || [];
+      return `
+        ${headerBanner}
+        <div class="flex-between mb-3">
+          <div>
+            <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.22rem;">🔥 連續打卡榜（實名版・香港時間）</h3>
+            <p class="text-muted" style="margin:4px 0 0;">追蹤每日堅持打卡溫習的同學，掌握各人連續天數與今日打卡狀態。</p>
+          </div>
+          ${scopeBtns}
+        </div>
+        ${stList.length === 0 ? `<p class="text-muted" style="text-align:center;padding:28px 0;">目前條件下暫未有打卡紀錄。</p>` : stList.map((row, i) => {
+          const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
+          return `
+            <div class="rank-row">
+              <div class="rank-medal">${medal}</div>
+              <div class="rank-info">
+                <div class="rank-name">
+                  ${nameBlock(row)}
+                  <span class="badge ${row.activeToday ? 'badge-jade' : 'badge-muted'}">${row.activeToday ? '✅ 今日已打卡' : '⏳ 今日待打卡'}</span>
+                </div>
+                <div class="rank-sub">🏅 歷史最長連勝：<strong>${row.bestStreak} 天</strong> ・ 累計溫習 ${row.activeDays} 天 ・ 總積分 ${row.totalXp} XP</div>
+              </div>
+              <div class="flex-gap" style="gap:8px;">
+                <span class="streak-fire-pill">🔥 ${row.currentStreak} 天</span>
+                ${rowActions(row)}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      `;
+    }
+
+    if (scope === 'class') {
+      const classList = lbData.classRankings || [];
+      const maxClassXp = classList.length ? Math.max(1, classList[0].totalXp) : 1;
+      return `
+        ${headerBanner}
+        <div class="flex-between mb-3">
+          <div>
+            <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.22rem;">⚔️ 班際龍虎爭霸榜（實名領袖版）</h3>
+            <p class="text-muted" style="margin:4px 0 0;">比較各班總戰力分、參戰人數與平均準確率，並實名標示本班領袖，可直接點擊查閱該班紀錄！</p>
+          </div>
+          ${scopeBtns}
+        </div>
+        ${classList.length === 0 ? `<p class="text-muted" style="text-align:center;padding:28px 0;">暫未有班級上榜紀錄。</p>` : classList.map((c, idx) => {
+          const medal = idx === 0 ? '🥇 霸主' : idx === 1 ? '🥈 亞軍' : idx === 2 ? '🥉 季軍' : `#${idx + 1}`;
+          const barW = Math.max(8, Math.round((c.totalXp / maxClassXp) * 100));
+          const highlighted = state.teacherLbClass !== 'ALL' && state.teacherLbClass === c.className;
+          return `
+            <div class="class-war-card ${highlighted ? 'highlighted-class' : ''}">
+              <div class="class-war-head">
+                <span style="font-size:1.08rem;color:var(--indigo-950);">${medal} ｜ ${escapeHtml(c.className)} 班</span>
+                <span style="font-size:1.12rem;color:var(--gold);">${c.totalXp} 總戰力分</span>
+              </div>
+              <div class="class-war-track"><div class="class-war-fill" style="width:${barW}%;"></div></div>
+              <div class="flex-between text-muted mt-2" style="font-size:0.84rem;">
+                <span>👥 參戰人數：<strong>${c.activeStudents} 人</strong> ｜ 完成 ${c.attempts} 場 ｜ 平均準確率 ${c.avgAccuracy}%</span>
+                <span>👑 本班領袖：<strong>${escapeHtml(c.topStudent.name)}${c.topStudent.classNo ? `（${escapeHtml(c.topStudent.classNo)}號）` : ''}</strong>（${c.topStudent.xp} 分）</span>
+              </div>
+              <div class="flex-gap mt-2">
+                <button type="button" class="btn btn-outline btn-sm tlb-jump-cls-rec" data-cls="${escapeHtml(c.className)}">📊 查看 ${escapeHtml(c.className)} 班學習紀錄</button>
+                <button type="button" class="btn btn-outline btn-sm tlb-jump-cls-honors" data-cls="${escapeHtml(c.className)}">🏅 查看 ${escapeHtml(c.className)} 班榮譽＆徽章</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      `;
+    }
+
+    const list = (lbData.scopes && lbData.scopes[scope]) || [];
+    const top3 = list.slice(0, 3);
+    const scoreDisplay = (row) => {
+      if (scope === 'blitz') return `${row.bestBlitzScore} 題（🔥${row.bestStreak}連）`;
+      if (scope === 'exam') return `最高 ${row.bestExamAcc}%`;
+      return `${row.totalPoints} 分`;
+    };
+    const isWeekly = scope === 'weekly';
+
+    return `
+      ${headerBanner}
+      <div class="flex-between mb-2">
+        <div>
+          <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.22rem;">
+            ${isWeekly ? `📅 本週新星榜・實名版（由 ${escapeHtml(lbData.weekStart)} 起計）` : '🏆 龍門金榜（實名版）'}
+            ${state.teacherLbClass !== 'ALL' ? ` — ${escapeHtml(state.teacherLbClass)} 班` : ''}
+          </h3>
+          <p class="text-muted" style="margin:4px 0 0;">共 ${list.length} 位上榜同學；點擊右側按鈕即可直接查看該同學的學習紀錄或榮譽狀與徽章詳情。</p>
+        </div>
+        ${scopeBtns}
+      </div>
+
+      ${list.length === 0 ? `<p class="text-muted" style="text-align:center;padding:28px 0;">目前條件下暫未有同學上榜。</p>` : `
+        <div class="podium-grid">
+          ${[1, 0, 2].map((idx) => {
+            const r = top3[idx];
+            if (!r) return `<div></div>`;
+            const cls = idx === 0 ? 'gold' : idx === 1 ? 'silver' : 'bronze';
+            const medal = idx === 0 ? '🥇 狀元位' : idx === 1 ? '🥈 榜眼位' : '🥉 探花位';
+            return `
+              <div class="podium-card ${cls}">
+                <div class="podium-medal">${medal}</div>
+                <div class="podium-name">${escapeHtml(r.fullName)}</div>
+                <div class="podium-meta">${escapeHtml(r.className)} (${escapeHtml(r.classNo)}號) ・ ${r.rankIcon} ${escapeHtml(r.rankTitle)}</div>
+                ${r.nickname ? `<div class="podium-meta" style="font-size:0.76rem;opacity:0.82;">公開暱稱：${escapeHtml(r.nickname)}</div>` : ''}
+                <div class="podium-score">${scoreDisplay(r)}</div>
+                <div class="podium-meta">完成 ${r.attempts} 場 ・ 均準 ${r.avgAcc}%</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div>
+          ${list.map((row, i) => {
+            const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
+            return `
+              <div class="rank-row">
+                <div class="rank-medal">${medal}</div>
+                <div class="rank-info">
+                  <div class="rank-name">${nameBlock(row)}</div>
+                  <div class="rank-sub">完成 ${row.attempts} 場 ・ 平均準確率 ${row.avgAcc}% ・ 最高 ${row.bestPct}%${row.currentStreak ? ` ・ 🔥 連打 ${row.currentStreak} 天` : ''}</div>
+                </div>
+                <div class="flex-gap" style="gap:8px;">
+                  <div class="rank-xp">${scoreDisplay(row)}</div>
+                  ${rowActions(row)}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+  }
+
+  function bindTeacherLeaderboardEvents(root, rerender, isSuperAdmin) {
+    const clsSel = document.getElementById('tlbClassFilter');
+    if (clsSel) {
+      clsSel.onchange = (e) => {
+        state.teacherLbClass = e.target.value;
+        rerender();
+      };
+    }
+    root.querySelectorAll('.tlb-scope-btn').forEach((btn) => {
+      btn.onclick = () => {
+        state.teacherLbScope = btn.dataset.tscope;
+        rerender();
+      };
+    });
+    root.querySelectorAll('.tlb-jump-rec').forEach((btn) => {
+      btn.onclick = () => jumpToTeacherRecordsView(root, isSuperAdmin, btn.dataset.cls, btn.dataset.sid);
+    });
+    root.querySelectorAll('.tlb-jump-honors').forEach((btn) => {
+      btn.onclick = () => jumpToTeacherHonorsView(root, isSuperAdmin, btn.dataset.cls, btn.dataset.sid);
+    });
+    root.querySelectorAll('.tlb-jump-cls-rec').forEach((btn) => {
+      btn.onclick = () => jumpToTeacherRecordsView(root, isSuperAdmin, btn.dataset.cls, 'ALL');
+    });
+    root.querySelectorAll('.tlb-jump-cls-honors').forEach((btn) => {
+      btn.onclick = () => jumpToTeacherHonorsView(root, isSuperAdmin, btn.dataset.cls, 'ALL');
+    });
+  }
+
+  // =========================================================================
+  // 老師／超級管理員專屬：實名「榮譽狀＆專屬徽章獲取狀況」總覽與高清頒發預覽
+  // =========================================================================
+  function renderTeacherHonorsPaneHtml(students, allRecords) {
+    const classSet = getSortedClassesForTeacher(students, allRecords);
+    const studentsInClass = getSortedStudentsForClass(students, state.honorsFilters.className);
+    const data = QXF.Storage.computeTeacherHonorsOverview(state.honorsFilters);
+    const totalCertTypes = (QXF.Honors && QXF.Honors.CERTIFICATES ? QXF.Honors.CERTIFICATES.length : 6);
+    const totalBadgeTypes = (QXF.Honors && QXF.Honors.BADGES ? QXF.Honors.BADGES.length : 18);
+
+    return `
+      <div class="teacher-realname-bar mb-3">
+        <strong>🔓 實名榮譽狀＆專屬徽章獲取狀況（學生全名展示，不用屏蔽）</strong>
+        <div style="font-size:0.83rem;margin-top:2px;">一覽各班及個別同學已獲得的 6 款師批榮譽狀及 18 枚專屬徽章，點擊「👁️ 詳情／下載」更可直接生成以該同學真實全名製作的高清榮譽狀或徽章卡！</div>
+      </div>
+
+      <div class="grid-4 mb-3">
+        <div class="card-subtle">
+          <div class="text-muted">範圍內學生數</div>
+          <div class="text-serif" style="font-size:1.45rem;font-weight:900;color:var(--indigo-900);">${data.scopeCount} 人</div>
+        </div>
+        <div class="card-subtle">
+          <div class="text-muted">已獲榮譽／徽章同學</div>
+          <div class="text-serif" style="font-size:1.45rem;font-weight:900;color:var(--jade);">${data.earnedStudentsCount} 人</div>
+        </div>
+        <div class="card-subtle">
+          <div class="text-muted">累計解鎖榮譽狀</div>
+          <div class="text-serif" style="font-size:1.45rem;font-weight:900;color:var(--gold);">${data.totalUnlockedCerts} 張</div>
+        </div>
+        <div class="card-subtle">
+          <div class="text-muted">徽章之星（實名）</div>
+          <div style="font-size:0.95rem;font-weight:800;color:var(--indigo-900);margin-top:4px;">
+            ${data.topStar ? `${escapeHtml(data.topStar.fullName)}（${escapeHtml(data.topStar.className)}）· ${data.topStar.unlockedBadgeCount} 枚` : '暫無資料'}
+          </div>
+        </div>
+      </div>
+
+      <!-- 6 款榮譽狀獲取統計快覽（可點擊篩選） -->
+      <div class="card-subtle mb-3">
+        <div class="flex-between mb-2">
+          <strong class="text-serif" style="color:var(--indigo-900);">📜 6 款師批榮譽狀獲取人次統計（點擊款式可快速篩選獲獎名單）</strong>
+          ${state.honorsFilters.certId !== 'ALL' ? `<button type="button" class="btn btn-outline btn-sm" id="btnClearCertFilter">顯示全部款式</button>` : ''}
+        </div>
+        <div class="honors-stat-grid">
+          ${data.certSummary.map((c) => {
+            const active = state.honorsFilters.certId === c.id;
+            return `
+              <button type="button" class="honors-stat-pill ${active ? 'active' : ''}" data-hcert="${escapeHtml(c.id)}">
+                <span style="font-size:1.25rem;">${c.icon}</span>
+                <div style="text-align:left;min-width:0;">
+                  <div style="font-weight:800;font-size:0.86rem;color:var(--indigo-950);">${escapeHtml(c.title)}</div>
+                  <div style="font-size:0.76rem;color:var(--ink-muted);">已獲：<strong>${c.earnedCount}</strong> 人</div>
+                </div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- 篩選列：班別 ➔ 特定同學 ➔ 獲取狀況 ➔ 關鍵字 -->
+      <div class="card-subtle mb-3">
+        <div class="grid-4" style="gap:10px;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">① 篩選班別</label>
+            <select class="select" id="honFltClass">
+              <option value="ALL">全部班別（${classSet.length} 班）</option>
+              ${classSet.map((c) => `<option value="${escapeHtml(c)}" ${state.honorsFilters.className === c ? 'selected' : ''}>${escapeHtml(c)} 班</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">② 篩選特定同學</label>
+            <select class="select" id="honFltStudent">
+              <option value="ALL">全部同學（${studentsInClass.length} 人）</option>
+              ${studentsInClass.map((s) => {
+                const sid = s.id || QXF.Storage.getStudentKey(s);
+                return `<option value="${escapeHtml(sid)}" ${state.honorsFilters.studentId === sid ? 'selected' : ''}>${escapeHtml(s.className)}(${escapeHtml(s.classNo)}) ${escapeHtml(s.fullName)}</option>`;
+              }).join('')}
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">③ 獲取狀況</label>
+            <select class="select" id="honFltStatus">
+              <option value="ALL" ${state.honorsFilters.status === 'ALL' ? 'selected' : ''}>全部同學</option>
+              <option value="earned" ${state.honorsFilters.status === 'earned' ? 'selected' : ''}>已獲得榮譽狀或徽章</option>
+              <option value="cert-only" ${state.honorsFilters.status === 'cert-only' ? 'selected' : ''}>已解鎖至少 1 張榮譽狀</option>
+              <option value="inactive" ${state.honorsFilters.status === 'inactive' ? 'selected' : ''}>尚未開始練習</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">④ 搜尋姓名／學號</label>
+            <input class="input" id="honFltKeyword" type="search" placeholder="輸入學生全名或學號…" value="${escapeHtml(state.honorsFilters.keyword || '')}" />
+          </div>
+        </div>
+        <div class="mt-2">
+          <button type="button" class="btn btn-outline btn-sm" id="btnResetHonorsFilters">↺ 重設榮譽篩選</button>
+        </div>
+      </div>
+
+      <!-- 實名獲取狀況總表 -->
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>班別(號)</th>
+              <th>學生全名</th>
+              <th>段位／積分</th>
+              <th>連續打卡</th>
+              <th>已獲榮譽狀（/${totalCertTypes}）</th>
+              <th>已獲專屬徽章（/${totalBadgeTypes}）</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${data.items.length ? data.items.map((item) => {
+              const certPills = item.honors.unlockedCertificates.length
+                ? item.honors.unlockedCertificates.map((c) => `<span class="mini-honor-chip cert" title="${escapeHtml(c.title)}">${c.icon} ${escapeHtml(c.title.replace(/特別狀|狀|令/g, ''))}</span>`).join('')
+                : `<span class="text-muted">尚未解鎖</span>`;
+              const badgePills = item.honors.unlockedBadges.length
+                ? item.honors.unlockedBadges.slice(0, 6).map((b) => `<span class="mini-honor-chip" title="${escapeHtml(b.name)}：${escapeHtml(b.desc)}">${b.icon} ${escapeHtml(b.name)}</span>`).join('') +
+                  (item.honors.unlockedBadges.length > 6 ? `<span class="badge badge-indigo">+${item.honors.unlockedBadges.length - 6}</span>` : '')
+                : `<span class="text-muted">尚未獲得</span>`;
+              return `
+                <tr>
+                  <td>${escapeHtml(item.className)}(${escapeHtml(item.classNo)})</td>
+                  <td>
+                    <strong>${escapeHtml(item.fullName)}</strong>
+                    ${item.nickname ? `<div style="font-size:0.75rem;color:var(--ink-muted);">暱稱：${escapeHtml(item.nickname)}</div>` : ''}
+                  </td>
+                  <td>
+                    <span class="badge badge-gold">${item.rankInfo.current.icon} ${escapeHtml(item.rankInfo.current.title)}</span>
+                    <div style="font-size:0.78rem;color:var(--ink-secondary);margin-top:2px;">${item.xp} XP・${item.attempts} 場</div>
+                  </td>
+                  <td>${item.honors.metrics.currentStreak ? `<span class="badge badge-jade">🔥 ${item.honors.metrics.currentStreak} 天</span>` : `<span class="text-muted">0 天</span>`}</td>
+                  <td>
+                    <div style="margin-bottom:4px;"><strong>${item.unlockedCertCount} / ${totalCertTypes}</strong></div>
+                    <div class="mini-chip-wrap">${certPills}</div>
+                  </td>
+                  <td>
+                    <div style="margin-bottom:4px;"><strong>${item.unlockedBadgeCount} / ${totalBadgeTypes}</strong></div>
+                    <div class="mini-chip-wrap">${badgePills}</div>
+                  </td>
+                  <td>
+                    <div class="flex-gap" style="gap:6px;">
+                      <button type="button" class="btn btn-gold btn-sm btn-view-stu-honors" data-skey="${escapeHtml(item.studentKey)}">👁️ 詳情／下載</button>
+                      <button type="button" class="btn btn-outline btn-sm btn-hon-jump-rec" data-cls="${escapeHtml(item.className)}" data-sid="${escapeHtml(item.id)}">📊 紀錄</button>
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('') : `<tr><td colspan="7" class="text-muted" style="text-align:center;padding:22px;">目前篩選條件下未有符合的學生資料。</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function openTeacherStudentHonorsModal(studentKeyOrId) {
+    const overview = QXF.Storage.computeTeacherHonorsOverview({});
+    const item = overview.items.find((x) => x.studentKey === studentKeyOrId || x.id === studentKeyOrId);
+    if (!item || !QXF.Honors) {
+      toast('找不到該同學的榮譽資料。');
+      return;
+    }
+    const h = item.honors;
+    const todayHk = QXF.Honors.getHkDateStr();
+    const classLabel = `${item.year} ${item.className} 班（${item.classNo}號）`;
+    const categories = ['實力成就', '毅力態度', '趣味彩蛋'];
+
+    const renderDetailBody = () => `
+      <div class="card-subtle mb-3">
+        <div class="flex-between">
+          <div>
+            <strong class="text-serif" style="font-size:1.15rem;color:var(--indigo-900);">🎓 ${escapeHtml(item.fullName)}</strong>
+            <span class="badge badge-indigo" style="margin-left:6px;">${escapeHtml(classLabel)}</span>
+            <span class="badge badge-gold" style="margin-left:4px;">${item.rankInfo.current.icon} ${escapeHtml(item.rankInfo.current.title)}</span>
+          </div>
+          <span class="badge badge-jade">${item.xp} XP ｜ ${item.attempts} 場</span>
+        </div>
+        <div class="text-muted mt-1" style="font-size:0.84rem;">
+          已解鎖榮譽狀：<strong>${item.unlockedCertCount} / ${h.certificates.length}</strong> ｜ 已收集專屬徽章：<strong>${item.unlockedBadgeCount} / ${h.badges.length}</strong> ｜ 連續打卡：<strong>🔥 ${h.metrics.currentStreak || 0} 天</strong>（最長 ${h.metrics.bestStreak || 0} 天）
+        </div>
+      </div>
+
+      <h4 class="text-serif mb-2" style="color:var(--indigo-900);margin-top:0;">📜 6 款師批榮譽狀獲取狀況（點擊可生成實名高清 PNG）</h4>
+      <div class="grid-2 mb-3" style="gap:10px;">
+        ${h.certificates.map((c) => `
+          <div class="card-subtle" style="border-left:4px solid ${c.unlocked ? '#d97706' : '#cbd5e1'};opacity:${c.unlocked ? '1' : '0.72'};">
+            <div class="flex-between">
+              <strong>${c.icon} ${escapeHtml(c.title)}</strong>
+              <span class="badge ${c.unlocked ? 'badge-gold' : 'badge-muted'}">${c.unlocked ? '✅ 已解鎖' : '🔒 未解鎖'}</span>
+            </div>
+            <div class="text-muted mt-1" style="font-size:0.78rem;">條件：${escapeHtml(c.requirement)}</div>
+            <button type="button" class="btn ${c.unlocked ? 'btn-gold' : 'btn-outline'} btn-sm mt-2 t-preview-cert-btn" data-cid="${escapeHtml(c.id)}" style="width:100%;">
+              ${c.unlocked ? '📥 預覽並下載實名榮譽狀' : '👁️ 預覽樣式（未解鎖）'}
+            </button>
+          </div>
+        `).join('')}
+      </div>
+
+      <h4 class="text-serif mb-2" style="color:var(--indigo-900);">🏅 18 枚專屬個人榮譽徽章獲取狀況</h4>
+      ${categories.map((cat) => {
+        const list = h.badges.filter((b) => b.category === cat);
+        const got = list.filter((b) => b.unlocked).length;
+        return `
+          <div class="mb-2">
+            <div style="font-weight:800;font-size:0.88rem;color:var(--indigo-900);margin-bottom:6px;">${escapeHtml(cat)}（${got} / ${list.length}）</div>
+            <div class="mini-chip-wrap">
+              ${list.map((b) => `
+                <button type="button" class="t-badge-pill ${b.unlocked ? 'unlocked' : 'locked'} t-preview-badge-btn" data-bid="${escapeHtml(b.id)}" title="${escapeHtml(b.desc)}">
+                  <span>${b.icon}</span>
+                  <span>${escapeHtml(b.name)}</span>
+                  <span style="font-size:0.72rem;">${b.unlocked ? '✅' : '🔒'}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+
+    const showMainDetail = () => {
+      openModal(`🏅 實名榮譽檔案：${item.fullName}（${item.className} ${item.classNo}號）`, renderDetailBody());
+
+      document.querySelectorAll('.t-preview-cert-btn').forEach((btn) => {
+        btn.onclick = async () => {
+          const cert = h.certificates.find((c) => c.id === btn.dataset.cid);
+          if (!cert) return;
+          openModal(
+            `${cert.icon} 實名榮譽狀：${item.fullName} — ${cert.title}`,
+            `
+              <canvas id="teacherModalCertCanvas" class="cert-preview-canvas"></canvas>
+              <div class="flex-between mt-2">
+                <button type="button" class="btn btn-outline btn-sm" id="btnBackToStuHonors">← 返回此同學榮譽清單</button>
+                <button type="button" class="btn btn-gold btn-sm" id="btnDownloadTeacherCert">📥 下載實名榮譽狀 PNG</button>
+              </div>
+            `
+          );
+          document.getElementById('btnBackToStuHonors').onclick = () => showMainDetail();
+          const cv = document.getElementById('teacherModalCertCanvas');
+          if (cv) {
+            await QXF.Honors.renderCertificateCanvas(cv, {
+              cert,
+              displayName: item.fullName,
+              classLabel,
+              metrics: h.metrics,
+              unlockedBadgeCount: item.unlockedBadgeCount,
+              dateStr: todayHk,
+              previewTag: cert.unlocked ? '' : '尚未解鎖預覽'
+            });
+          }
+          const dl = document.getElementById('btnDownloadTeacherCert');
+          if (dl && cv) {
+            dl.onclick = async () => {
+              const res = await QXF.Honors.downloadOrShareCanvas(cv, `強攻十二篇_${cert.title}_${item.className}_${item.classNo}_${item.fullName}.png`, `${item.fullName}｜${cert.title}`);
+              if (res === 'downloaded') toast(`📥 已下載 ${item.fullName} 的實名榮譽狀！`);
+            };
+          }
+        };
+      });
+
+      document.querySelectorAll('.t-preview-badge-btn').forEach((btn) => {
+        btn.onclick = async () => {
+          const badge = h.badges.find((b) => b.id === btn.dataset.bid);
+          if (!badge) return;
+          openModal(
+            `${badge.icon} 實名徽章卡：${item.fullName} — 【${badge.name}】`,
+            `
+              <canvas id="teacherModalBadgeCanvas" class="badge-preview-canvas"></canvas>
+              <div class="hint-panel mb-2" style="font-size:0.84rem;">
+                條件：${escapeHtml(badge.desc)}（狀態：<strong>${badge.unlocked ? '✅ 已解鎖' : '🔒 尚未解鎖'}</strong>）
+              </div>
+              <div class="flex-between">
+                <button type="button" class="btn btn-outline btn-sm" id="btnBackToStuHonors">← 返回此同學榮譽清單</button>
+                <button type="button" class="btn btn-gold btn-sm" id="btnDownloadTeacherBadge">📥 下載實名 1:1 徽章卡 PNG</button>
+              </div>
+            `
+          );
+          document.getElementById('btnBackToStuHonors').onclick = () => showMainDetail();
+          const cv = document.getElementById('teacherModalBadgeCanvas');
+          if (cv) {
+            await QXF.Honors.renderBadgeCardCanvas(cv, {
+              badge,
+              displayName: item.fullName,
+              classLabel,
+              unlockedCount: item.unlockedBadgeCount,
+              previewTag: badge.unlocked ? '' : '尚未解鎖預覽'
+            });
+          }
+          const dl = document.getElementById('btnDownloadTeacherBadge');
+          if (dl && cv) {
+            dl.onclick = async () => {
+              const res = await QXF.Honors.downloadOrShareCanvas(cv, `強攻十二篇_徽章_${badge.name}_${item.className}_${item.classNo}_${item.fullName}.png`, `${item.fullName}｜${badge.name}`);
+              if (res === 'downloaded') toast(`📥 已下載 ${item.fullName} 的實名徽章卡！`);
+            };
+          }
+        };
+      });
+    };
+
+    showMainDetail();
+  }
+
+  function bindTeacherHonorsEvents(root, rerender, isSuperAdmin) {
+    const hc = document.getElementById('honFltClass');
+    const hs = document.getElementById('honFltStudent');
+    const hst = document.getElementById('honFltStatus');
+    const hk = document.getElementById('honFltKeyword');
+    const resetBtn = document.getElementById('btnResetHonorsFilters');
+    const clearCertBtn = document.getElementById('btnClearCertFilter');
+
+    if (hc) {
+      hc.onchange = (e) => {
+        state.honorsFilters.className = e.target.value;
+        state.honorsFilters.studentId = 'ALL'; // 切換班別時自動重設同學篩選
+        rerender();
+      };
+    }
+    if (hs) {
+      hs.onchange = (e) => {
+        state.honorsFilters.studentId = e.target.value;
+        rerender();
+      };
+    }
+    if (hst) {
+      hst.onchange = (e) => {
+        state.honorsFilters.status = e.target.value;
+        rerender();
+      };
+    }
+    if (hk) {
+      hk.oninput = (e) => {
+        state.honorsFilters.keyword = e.target.value;
+        const pos = e.target.selectionStart;
+        rerender();
+        const again = document.getElementById('honFltKeyword');
+        if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+      };
+    }
+    if (resetBtn) {
+      resetBtn.onclick = () => {
+        state.honorsFilters = { className: 'ALL', studentId: 'ALL', certId: 'ALL', status: 'ALL', keyword: '' };
+        rerender();
+      };
+    }
+    if (clearCertBtn) {
+      clearCertBtn.onclick = () => {
+        state.honorsFilters.certId = 'ALL';
+        rerender();
+      };
+    }
+    root.querySelectorAll('[data-hcert]').forEach((btn) => {
+      btn.onclick = () => {
+        const cid = btn.dataset.hcert;
+        state.honorsFilters.certId = state.honorsFilters.certId === cid ? 'ALL' : cid;
+        rerender();
+      };
+    });
+    root.querySelectorAll('.btn-view-stu-honors').forEach((btn) => {
+      btn.onclick = () => openTeacherStudentHonorsModal(btn.dataset.skey);
+    });
+    root.querySelectorAll('.btn-hon-jump-rec').forEach((btn) => {
+      btn.onclick = () => jumpToTeacherRecordsView(root, isSuperAdmin, btn.dataset.cls, btn.dataset.sid);
+    });
   }
 
   function renderAdminStudentsHtml(students) {
@@ -3329,13 +4145,70 @@
     `;
   }
 
-  function bindFilterEvents(rerender) {
+  function bindFilterEvents(root, rerender, isSuperAdmin) {
     const fc = document.getElementById('fltClass');
     const fs = document.getElementById('fltStudent');
     const fp = document.getElementById('fltPassage');
-    if (fc) fc.onchange = (e) => { state.filters.className = e.target.value; rerender(); };
+    const fk = document.getElementById('fltKeyword');
+    const resetBtn = document.getElementById('btnResetFilters');
+
+    if (fc) {
+      fc.onchange = (e) => {
+        state.filters.className = e.target.value;
+        state.filters.studentId = 'ALL'; // 班別與同學下拉選單自動聯動
+        rerender();
+      };
+    }
     if (fs) fs.onchange = (e) => { state.filters.studentId = e.target.value; rerender(); };
     if (fp) fp.onchange = (e) => { state.filters.passageId = e.target.value; rerender(); };
+    if (fk) {
+      fk.oninput = (e) => {
+        state.filters.keyword = e.target.value;
+        const pos = e.target.selectionStart;
+        rerender();
+        const again = document.getElementById('fltKeyword');
+        if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+      };
+    }
+    if (resetBtn) {
+      resetBtn.onclick = () => {
+        state.filters = { className: 'ALL', studentId: 'ALL', passageId: 'ALL', keyword: '' };
+        rerender();
+      };
+    }
+
+    const backClassBtn = document.getElementById('btnBackToClassAll');
+    if (backClassBtn) {
+      backClassBtn.onclick = () => {
+        state.filters.studentId = 'ALL';
+        rerender();
+      };
+    }
+
+    root.querySelectorAll('.roster-stu-chip').forEach((btn) => {
+      btn.onclick = () => {
+        state.filters.studentId = btn.dataset.sid;
+        rerender();
+      };
+    });
+
+    root.querySelectorAll('.link-stu-name').forEach((btn) => {
+      btn.onclick = () => {
+        if (btn.dataset.cls && btn.dataset.cls !== 'ALL') {
+          state.filters.className = btn.dataset.cls;
+        }
+        state.filters.studentId = btn.dataset.sid;
+        rerender();
+      };
+    });
+
+    root.querySelectorAll('.btn-jump-stu-honors').forEach((btn) => {
+      btn.onclick = () => openTeacherStudentHonorsModal(btn.dataset.sid);
+    });
+
+    root.querySelectorAll('.btn-jump-cls-honors').forEach((btn) => {
+      btn.onclick = () => jumpToTeacherHonorsView(root, isSuperAdmin, btn.dataset.cls, 'ALL');
+    });
 
     document.querySelectorAll('.view-rec-detail').forEach((btn) => {
       btn.onclick = () => {
