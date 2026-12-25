@@ -1848,3 +1848,214 @@ button, input, select, textarea { font-family: inherit; }
   object-fit: cover;
   display: block;
 }
+
+/* =========================================================================
+   v17：老師／超級管理員實名「龍門金榜＆爭霸」、榮譽狀與徽章獲取狀況、班別／同學聯動學習紀錄
+   ========================================================================= */
+.teacher-realname-bar {
+  background: linear-gradient(135deg, #eef2ff 0%, #fefce8 100%);
+  border: 1.5px solid #c7d2fe;
+  border-left: 5px solid var(--indigo);
+  border-radius: 14px;
+  padding: 12px 16px;
+  color: var(--indigo-950);
+}
+
+.teacher-student-summary {
+  background: linear-gradient(135deg, #ffffff 0%, #fdfbf5 100%);
+  border: 1.5px solid #e2b857;
+  border-left: 5px solid var(--gold);
+  border-radius: 16px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.class-roster-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.roster-stu-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-soft);
+  background: #ffffff;
+  color: var(--indigo-950);
+  font-size: 0.84rem;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.roster-stu-chip:hover {
+  border-color: var(--indigo);
+  background: #eef2ff;
+  transform: translateY(-1px);
+}
+
+.roster-stu-chip.active {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.roster-stu-chip.idle {
+  opacity: 0.72;
+  background: #f8fafc;
+  color: var(--ink-muted);
+}
+
+.roster-stu-chip .chip-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--indigo);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.roster-stu-chip.idle .chip-no {
+  background: #94a3b8;
+}
+
+.roster-stu-chip .chip-meta {
+  font-size: 0.74rem;
+  color: var(--jade);
+  font-weight: 700;
+}
+
+.roster-stu-chip.idle .chip-meta {
+  color: #94a3b8;
+}
+
+.link-stu-name {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--indigo-900);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(49, 46, 129, 0.35);
+  text-underline-offset: 3px;
+  font-size: inherit;
+  text-align: left;
+}
+
+.link-stu-name:hover {
+  color: var(--cinnabar);
+  text-decoration-color: var(--cinnabar);
+}
+
+.class-war-card.highlighted-class {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(245, 200, 66, 0.32), var(--shadow-md);
+}
+
+.honors-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 780px) {
+  .honors-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .honors-stat-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.honors-stat-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-soft);
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.honors-stat-pill:hover {
+  border-color: var(--gold);
+  background: #fffbeb;
+}
+
+.honors-stat-pill.active {
+  border-color: var(--gold);
+  background: linear-gradient(135deg, #fffbeb, #fef3c7);
+  box-shadow: 0 0 0 2px rgba(245, 200, 66, 0.35);
+}
+
+.mini-chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mini-honor-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: #eef2ff;
+  color: var(--indigo-900);
+  border: 1px solid #c7d2fe;
+  white-space: nowrap;
+}
+
+.mini-honor-chip.cert {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+.t-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1.5px solid var(--border-soft);
+  transition: all 0.14s ease;
+}
+
+.t-badge-pill.unlocked {
+  background: linear-gradient(135deg, #fffbeb, #fef3c7);
+  border-color: #f59e0b;
+  color: #78350f;
+}
+
+.t-badge-pill.unlocked:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+
+.t-badge-pill.locked {
+  background: #f8fafc;
+  color: #64748b;
+  opacity: 0.75;
+}
+
+.t-badge-pill.locked:hover {
+  opacity: 1;
+  border-color: var(--indigo);
+}
