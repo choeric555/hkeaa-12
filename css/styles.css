@@ -2517,3 +2517,92 @@ button, input, select, textarea { font-family: inherit; }
   filter: brightness(1.07);
   transform: translateY(-1px);
 }
+
+/* =========================================================================
+   v22：老師派發限期測驗與學生待辦測驗卡片樣式
+   ========================================================================= */
+.asn-student-box {
+  border-top: 5px solid #dc2626;
+  background: linear-gradient(135deg, #fffafa 0%, #fffbeb 100%);
+}
+
+.asn-stu-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+}
+
+.asn-stu-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #ffffff;
+  border: 1.5px solid #fca5a5;
+  border-left: 5px solid #dc2626;
+  border-radius: 14px;
+  padding: 13px 15px;
+  box-shadow: var(--shadow-sm);
+}
+
+.asn-stu-card.is-done {
+  border-color: #86efac;
+  border-left-color: #059669;
+  background: #f0fdf4;
+}
+
+.asn-check-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px;
+  background: #ffffff;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+}
+
+.asn-chk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.asn-chk-chip:has(input:checked) {
+  background: #eef2ff;
+  border-color: #4f46e5;
+  color: #312e81;
+}
+
+.asn-list-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.asn-pick-card {
+  text-align: left;
+  background: #ffffff;
+  border: 1.5px solid var(--border-soft);
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.asn-pick-card:hover {
+  border-color: var(--indigo);
+  background: #f8faff;
+}
+
+.asn-pick-card.active {
+  border-color: var(--indigo);
+  border-width: 2px;
+  background: #eef2ff;
+  box-shadow: 0 3px 10px rgba(67, 56, 202, 0.15);
+}
