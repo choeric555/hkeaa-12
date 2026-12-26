@@ -440,7 +440,7 @@
     root.innerHTML = `
       <div class="home-wrap">
         <section class="home-hero">
-          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=30" alt="魁" class="crest-kui-img" /></div>
+          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=31" alt="魁" class="crest-kui-img" /></div>
           <div class="home-kicker">⚔️ HKDSE 中國語文科卷一甲部 ・ 龍門金榜奪星殿（已開放 ${activePassages.length}／12 篇）</div>
           <h1 class="home-title">強心法 <span class="accent">之</span> 強攻十二篇</h1>
           <p class="home-creator">創建者：Y K Cho</p>
@@ -6207,32 +6207,18 @@
 
   function renderAdminSettingsHtml(settings) {
     return `
-      <div class="grid-2">
-        <div class="card-subtle">
-          <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">篇章顯示與安全狀態</h3>
-          <div class="form-group">
-            <label class="form-label">尚未完成之其餘九篇顯示方式</label>
-            <select class="select" id="setShowLocked">
-              <option value="true" ${settings.showLockedPassages ? 'selected' : ''}>顯示為「建構中」（讓學生預覽十二篇清單）</option>
-              <option value="false" ${!settings.showLockedPassages ? 'selected' : ''}>暫不顯示（僅顯示已開放篇章）</option>
-            </select>
-          </div>
-          <div class="hint-panel mb-2" style="font-size:0.84rem;">
-            🔒 <strong>管理員密碼安全保護中：</strong>超級管理員密碼已移至 Apps Script 後端 <code>ScriptProperties (SUPER_ADMIN_PIN)</code>，前端與 GitHub 零明文存放。如需更改密碼，請於 Google 試算表選單「🏆 強攻十二篇管理 → 🔑 更改超級管理員密碼」操作。
-          </div>
-          <button type="button" class="btn btn-primary" id="btnSaveBasicSettings">儲存顯示設定</button>
+      <div class="card-subtle" style="max-width:780px;">
+        <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">☁️ Google Drive 試算表雲端即時同步</h3>
+        <div class="form-group">
+          <label class="form-label">Google Apps Script Web App 網址</label>
+          <input class="input" id="setSyncEndpoint" type="url" value="${escapeHtml(settings.syncEndpoint || '')}" placeholder="https://script.google.com/macros/s/.../exec" />
         </div>
-
-        <div class="card-subtle">
-          <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">Google Drive 試算表雲端即時同步</h3>
-          <div class="form-group">
-            <label class="form-label">Google Apps Script Web App 網址</label>
-            <input class="input" id="setSyncEndpoint" type="url" value="${escapeHtml(settings.syncEndpoint || '')}" placeholder="https://script.google.com/macros/s/.../exec" />
-          </div>
-          <div class="flex-gap">
-            <button type="button" class="btn btn-jade" id="btnSaveSyncUrl">儲存並啟用同步</button>
-            <button type="button" class="btn btn-outline" id="btnPullCloud">☁️ 重新整理後台名單與成績</button>
-          </div>
+        <div class="flex-gap">
+          <button type="button" class="btn btn-jade" id="btnSaveSyncUrl">儲存並啟用同步</button>
+          <button type="button" class="btn btn-outline" id="btnPullCloud">☁️ 重新整理後台名單與成績</button>
+        </div>
+        <div class="hint-panel mt-3" style="font-size:0.84rem;margin-bottom:0;">
+          🔒 <strong>密碼安全保護備忘：</strong>超級管理員密碼（<code>SUPER_ADMIN_PIN</code>）與一般老師密碼（<code>TEACHER_SHARED_PIN</code>）均存於 Apps Script 後端 <code>ScriptProperties</code>，前端與 GitHub 零明文存放。如需更改密碼，請於 Google 試算表選單「🏆 強攻十二篇管理 → 🔑 更改超級管理員密碼」或 Apps Script 專案設定操作。
         </div>
       </div>
     `;
@@ -6445,14 +6431,6 @@
       };
     });
 
-    const saveBasicBtn = document.getElementById('btnSaveBasicSettings');
-    if (saveBasicBtn) saveBasicBtn.onclick = () => {
-      QXF.Storage.updateSettings({
-        showLockedPassages: document.getElementById('setShowLocked').value === 'true'
-      });
-      toast('顯示設定已儲存！');
-    };
-
     const saveSyncBtn = document.getElementById('btnSaveSyncUrl');
     if (saveSyncBtn) saveSyncBtn.onclick = () => {
       QXF.Storage.updateSettings({ syncEndpoint: document.getElementById('setSyncEndpoint').value.trim() });
@@ -6508,7 +6486,7 @@
     document.getElementById('modalBackdrop').onclick = (e) => { if (e.target.id === 'modalBackdrop') closeModal(); };
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=30').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=31').then((reg) => {
         try { reg.update(); } catch (e) {}
       }).catch(() => {});
     }
