@@ -298,7 +298,7 @@
           });
         });
       } else {
-        const icon = p.id === 'yueyang' ? '🏯' : p.id === 'quanxue' ? '📘' : p.id === 'lianpo' ? '🛡️' : '📖';
+        const icon = p.id === 'yueyang' ? '🏯' : p.id === 'quanxue' ? '📘' : p.id === 'lianpo' ? '🛡️' : p.id === 'shishuo' ? '🎓' : p.id === 'xishan' ? '⛰️' : '📖';
         units.push({
           unitId: p.id,
           passageId: p.id,
@@ -1166,8 +1166,8 @@
           ${passages.slice().sort((a, b) => Number(Boolean(b.active)) - Number(Boolean(a.active)) || a.order - b.order).map((p) => {
             const qCount = p.active ? getPassageQuestionCount(p.id) : 0;
             const best = p.active ? bestAccFor(p.id) : null;
-            const icon = p.id === 'yueyang' ? '🏯' : p.id === 'lunyu' ? '📜' : p.id === 'quanxue' ? '📘' : p.id === 'lianpo' ? '🛡️' : '🔒';
-            const topColor = p.id === 'yueyang' ? '#4338ca' : p.id === 'lunyu' ? '#059669' : p.id === 'quanxue' ? '#d97706' : p.id === 'lianpo' ? '#b91c1c' : '#94a3b8';
+            const icon = p.id === 'yueyang' ? '🏯' : p.id === 'lunyu' ? '📜' : p.id === 'quanxue' ? '📘' : p.id === 'lianpo' ? '🛡️' : p.id === 'shishuo' ? '🎓' : p.id === 'xishan' ? '⛰️' : '🔒';
+            const topColor = p.id === 'yueyang' ? '#4338ca' : p.id === 'lunyu' ? '#059669' : p.id === 'quanxue' ? '#d97706' : p.id === 'lianpo' ? '#b91c1c' : p.id === 'shishuo' ? '#7c3aed' : p.id === 'xishan' ? '#0f766e' : '#94a3b8';
             return `
               <article class="passage-card ${p.active ? 'active' : 'locked'}" style="${p.active ? `border-top-color:${topColor};` : ''}">
                 <div>
@@ -1806,6 +1806,8 @@
         <button type="button" class="btn btn-sm ${state.lbScope === 'lunyu' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="lunyu">📜 論仁論孝</button>
         <button type="button" class="btn btn-sm ${state.lbScope === 'quanxue' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="quanxue">📘 勸學</button>
         <button type="button" class="btn btn-sm ${state.lbScope === 'lianpo' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="lianpo">🛡️ 廉頗藺相如</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'shishuo' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="shishuo">🎓 師說</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'xishan' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="xishan">⛰️ 始得西山</button>
       </div>
     `;
 
@@ -2959,7 +2961,7 @@
 
   // ---- 跨篇 DSE 綜合大考（1.25x 功名積分，動態涵蓋全部已開放篇章＋跨篇歷屆真題）----
   function startCrossExam() {
-    const iconFor = (pid) => (pid === 'yueyang' ? '🏯' : pid === 'lunyu' ? '📜' : pid === 'quanxue' ? '📘' : pid === 'lianpo' ? '🛡️' : '📖');
+    const iconFor = (pid) => (pid === 'yueyang' ? '🏯' : pid === 'lunyu' ? '📜' : pid === 'quanxue' ? '📘' : pid === 'lianpo' ? '🛡️' : pid === 'shishuo' ? '🎓' : pid === 'xishan' ? '⛰️' : '📖');
     const activePids = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active && QXF.DATA && QXF.DATA[p.id]).map((p) => p.id);
     const cp = QXF.DATA['cross-past'] && QXF.DATA['cross-past'].questions ? QXF.DATA['cross-past'].questions['analysis-mc'] : [];
     const pick = (arr, n, tag, pid) => shuffleArray(arr || []).slice(0, n).map((q) => {
@@ -3034,7 +3036,7 @@
   // ---- 今日強心 5 題（每日跨篇快閃打卡任務，動態涵蓋全部已開放篇章）----
   function startDailyChallenge() {
     const todayStr = QXF.Honors ? QXF.Honors.getHkDateStr() : new Date().toISOString().slice(0, 10);
-    const iconFor = (pid) => (pid === 'yueyang' ? '🏯' : pid === 'lunyu' ? '📜' : pid === 'quanxue' ? '📘' : pid === 'lianpo' ? '🛡️' : '📖');
+    const iconFor = (pid) => (pid === 'yueyang' ? '🏯' : pid === 'lunyu' ? '📜' : pid === 'quanxue' ? '📘' : pid === 'lianpo' ? '🛡️' : pid === 'shishuo' ? '🎓' : pid === 'xishan' ? '⛰️' : '📖');
     const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active).map((p) => ({ id: p.id, tag: `${iconFor(p.id)} ${p.title}` }));
     const allFast = [];
     activePassages.forEach(({ id, tag }) => {
@@ -3121,7 +3123,9 @@
       yueyang: '🏯 《岳陽樓記》',
       lunyu: '📜 《論仁、論孝、論君子》',
       quanxue: '📘 《勸學》（節錄）',
-      lianpo: '🛡️ 《廉頗藺相如列傳》'
+      lianpo: '🛡️ 《廉頗藺相如列傳》',
+      shishuo: '🎓 《師說》',
+      xishan: '⛰️ 《始得西山宴遊記》'
     };
     (QXF.CONFIG.PASSAGES || []).filter((p) => p.active).map((p) => p.id).forEach((pid) => {
       const p = QXF.DATA[pid];
@@ -4416,6 +4420,8 @@
                   <span class="badge ${bp.lunyu >= 80 ? 'badge-jade' : 'badge-muted'}">📜 論仁論孝最高：${bp.lunyu ? bp.lunyu + '%' : '未做'}</span>
                   <span class="badge ${bp.quanxue >= 80 ? 'badge-jade' : 'badge-muted'}">📘 勸學最高：${bp.quanxue ? bp.quanxue + '%' : '未做'}</span>
                   <span class="badge ${bp.lianpo >= 80 ? 'badge-jade' : 'badge-muted'}">🛡️ 廉頗藺相如最高：${bp.lianpo ? bp.lianpo + '%' : '未做'}</span>
+                  <span class="badge ${bp.shishuo >= 80 ? 'badge-jade' : 'badge-muted'}">🎓 師說最高：${bp.shishuo ? bp.shishuo + '%' : '未做'}</span>
+                  <span class="badge ${bp.xishan >= 80 ? 'badge-jade' : 'badge-muted'}">⛰️ 始得西山最高：${bp.xishan ? bp.xishan + '%' : '未做'}</span>
                   <span class="badge badge-gold">📜 榮譽狀：${honors.unlockedCertificates.length}/${honors.certificates.length}</span>
                   <span class="badge badge-indigo">🏅 徽章：${honors.unlockedBadges.length}/${honors.badges.length}</span>
                 </div>
@@ -4520,6 +4526,8 @@
               <option value="lunyu" ${state.filters.passageId === 'lunyu' ? 'selected' : ''}>《論仁、論孝、論君子》</option>
               <option value="quanxue" ${state.filters.passageId === 'quanxue' ? 'selected' : ''}>《勸學》（節錄）</option>
               <option value="lianpo" ${state.filters.passageId === 'lianpo' ? 'selected' : ''}>《廉頗藺相如列傳》（節錄）</option>
+              <option value="shishuo" ${state.filters.passageId === 'shishuo' ? 'selected' : ''}>《師說》</option>
+              <option value="xishan" ${state.filters.passageId === 'xishan' ? 'selected' : ''}>《始得西山宴遊記》</option>
               <option value="cross" ${state.filters.passageId === 'cross' ? 'selected' : ''}>跨篇 DSE 綜合大考</option>
               <option value="blitz" ${state.filters.passageId === 'blitz' ? 'selected' : ''}>60 秒極速強攻賽</option>
               <option value="daily" ${state.filters.passageId === 'daily' ? 'selected' : ''}>今日強心 5 題</option>
@@ -5049,6 +5057,8 @@
         <button type="button" class="btn btn-sm ${scope === 'lunyu' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="lunyu">📜 論仁論孝</button>
         <button type="button" class="btn btn-sm ${scope === 'quanxue' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="quanxue">📘 勸學</button>
         <button type="button" class="btn btn-sm ${scope === 'lianpo' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="lianpo">🛡️ 廉頗藺相如</button>
+        <button type="button" class="btn btn-sm ${scope === 'shishuo' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="shishuo">🎓 師說</button>
+        <button type="button" class="btn btn-sm ${scope === 'xishan' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="xishan">⛰️ 始得西山</button>
       </div>
     `;
 

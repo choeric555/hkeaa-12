@@ -58,8 +58,26 @@
         summary: '節錄自司馬遷《史記》，透過完璧歸趙、澠池之會、負荊請罪三事，刻畫藺相如智勇雙全與「先國家之急而後私讎」的忠臣風範，以及廉頗勇於改過的美德。'
       },
       { id: 'chushi', order: 6, title: '《出師表》', author: '諸葛亮', dynasty: '三國蜀漢', active: false, badge: '建構中' },
-      { id: 'shishuo', order: 7, title: '《師說》', author: '韓愈', dynasty: '唐', active: false, badge: '建構中' },
-      { id: 'xishan', order: 8, title: '《始得西山宴遊記》', author: '柳宗元', dynasty: '唐', active: false, badge: '建構中' },
+      {
+        id: 'shishuo',
+        order: 7,
+        title: '《師說》',
+        author: '韓愈',
+        dynasty: '唐',
+        active: true,
+        badge: '已開放練習',
+        summary: '韓愈針砭中唐士大夫恥學於師之弊，提出「古之學者必有師」、「道之所存，師之所存也」及「聞道有先後，術業有專攻」的進步師道觀。'
+      },
+      {
+        id: 'xishan',
+        order: 8,
+        title: '《始得西山宴遊記》',
+        author: '柳宗元',
+        dynasty: '唐',
+        active: true,
+        badge: '已開放練習',
+        summary: '「永州八記」首篇，緊扣「始得」二字，由貶謫「恒惴慄」至登西山俯瞰數州、自喻「不與培塿為類」，終達「心凝形釋，與萬化冥合」之境。'
+      },
       { id: 'liuguo', order: 9, title: '《六國論》', author: '蘇洵', dynasty: '北宋', active: false, badge: '建構中' },
       { id: 'tangshi', order: 10, title: '《唐詩三首》', author: '王維・李白・杜甫', dynasty: '唐', active: false, badge: '建構中' },
       { id: 'cisan', order: 11, title: '《詞三首》', author: '蘇軾・李清照・辛棄疾', dynasty: '宋', active: false, badge: '建構中' },
