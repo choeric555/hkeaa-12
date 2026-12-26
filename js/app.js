@@ -432,18 +432,18 @@
   // 第一層：玄靛鎏金首頁殿堂（仿「強攻初一中史上考」雙主卡＋底部老師管理後台排位）
   // =========================================================================
   function renderHome(root) {
+    const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active);
+    const homeIconFor = (pid) => (pid === 'yueyang' ? '🏯' : pid === 'lunyu' ? '📜' : pid === 'quanxue' ? '📘' : pid === 'lianpo' ? '🛡️' : pid === 'shishuo' ? '🎓' : pid === 'xishan' ? '⛰️' : '📖');
     root.innerHTML = `
       <div class="home-wrap">
         <section class="home-hero">
-          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=16" alt="魁" class="crest-kui-img" /></div>
-          <div class="home-kicker">⚔️ HKDSE 中國語文科卷一甲部 ・ 龍門金榜奪星殿</div>
+          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=27" alt="魁" class="crest-kui-img" /></div>
+          <div class="home-kicker">⚔️ HKDSE 中國語文科卷一甲部 ・ 龍門金榜奪星殿（已開放 ${activePassages.length}／12 篇）</div>
           <h1 class="home-title">強心法 <span class="accent">之</span> 強攻十二篇</h1>
           <p class="home-creator">創建者：Y K Cho</p>
 
           <div class="home-pill-row">
-            <span class="home-pill">🏯 《岳陽樓記》</span>
-            <span class="home-pill">📜 《論仁、論孝、論君子》</span>
-            <span class="home-pill">🛡️ 《廉頗藺相如列傳》</span>
+            ${activePassages.map((p) => `<span class="home-pill">${homeIconFor(p.id)} ${escapeHtml(p.title)}</span>`).join('')}
             <span class="home-pill">🎙️ 原文背誦／默寫特訓</span>
             <span class="home-pill">⚡ 60 秒極速強攻賽</span>
             <span class="home-pill">🏅 ${(QXF.Honors ? QXF.Honors.BADGES : QXF.CONFIG.BADGES).length} 枚專屬徽章</span>
@@ -458,14 +458,14 @@
             <button type="button" class="role-card-lg student" id="btnRoleStudent">
               <span class="role-icon">🎓</span>
               <span class="role-name">學生登入</span>
-              <span class="role-hint">選班別與學號（私隱遮罩保護）＋輸入專屬數字密碼<br/>解鎖完整題庫・背誦默寫・領榮譽狀・爭龍門金榜</span>
+              <span class="role-hint">選班別與學號（私隱遮罩保護）＋輸入專屬數字密碼<br/>解鎖全部 ${activePassages.length} 篇完整題庫・背誦默寫・領榮譽狀・爭龍門金榜</span>
               <span class="role-cta-pill student">進入奪星殿堂 ➔</span>
             </button>
 
             <button type="button" class="role-card-lg guest" id="btnRoleGuest">
               <span class="role-icon">🧭</span>
               <span class="role-name">訪客試玩</span>
-              <span class="role-hint">免填個人資料・一鍵立即體驗<br/>任試三篇精選題、背默示範、60 秒快答與榮譽狀預覽（不入榜）</span>
+              <span class="role-hint">免填個人資料・一鍵立即體驗<br/>任試已開放 ${activePassages.length} 篇精選題、背默示範、60 秒快答與榮譽狀預覽（不入榜）</span>
               <span class="role-cta-pill guest">立即免費體驗 ➔</span>
             </button>
           </div>
@@ -1109,7 +1109,7 @@
           <div class="arena-card exam">
             <div>
               <h2>🏆 跨篇 DSE 綜合大考</h2>
-              <p>隨機跨篇抽取《岳陽樓記》、《論仁論孝》及《廉頗藺相如列傳》10 題（詞解・語法・句譯・三項判斷・摘錄・短答），全面洗牌實戰！</p>
+              <p>隨機跨篇抽取已開放 ${(QXF.CONFIG.PASSAGES || []).filter((p) => p.active).length} 篇指定篇章 10 題（含歷屆 DSE 跨篇真題・詞解・句譯・三項判斷・摘錄・短答），全面洗牌實戰！</p>
               <div class="arena-pill-row">
                 <span class="arena-pill">📝 跨篇 10 題</span>
                 <span class="arena-pill">👑 1.25× 功名積分</span>
@@ -1237,7 +1237,7 @@
     root.innerHTML = `
       ${isGuest ? `
         <div class="hint-panel mb-3">
-          🧭 <strong>訪客試玩模式（精選示範題）</strong>：你可自由試玩《岳陽樓記》、《論仁、論孝、論君子》及《廉頗藺相如列傳》精選示範題、60 秒極速賽，並可預覽全部 6 款師批榮譽狀及 ${myBadges.length} 枚專屬個人徽章設計！<strong>以本校／協作學校學生帳號登入即可解鎖後端完整 219 題大題庫及登榜！</strong>
+          🧭 <strong>訪客試玩模式（精選示範題）</strong>：你可自由試玩已開放 ${(QXF.CONFIG.PASSAGES || []).filter((p) => p.active).length} 篇指定篇章（${(QXF.CONFIG.PASSAGES || []).filter((p) => p.active).map((p) => p.title).join('、')}）精選示範題、60 秒極速賽，並可預覽全部 6 款師批榮譽狀及 ${myBadges.length} 枚專屬個人徽章設計！<strong>以本校／協作學校學生帳號登入即可解鎖後端完整大題庫（逾 530 題＋歷屆 DSE 真題）及登榜！</strong>
         </div>
       ` : `
         <div class="rank-banner">
@@ -6424,7 +6424,9 @@
     document.getElementById('modalBackdrop').onclick = (e) => { if (e.target.id === 'modalBackdrop') closeModal(); };
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=27').then((reg) => {
+        try { reg.update(); } catch (e) {}
+      }).catch(() => {});
     }
 
     render();
