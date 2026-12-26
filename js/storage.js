@@ -117,7 +117,7 @@
     },
     leaderboards: {
       weekStart: '',
-      scopes: { all: [], weekly: [], blitz: [], exam: [], yueyang: [], lunyu: [], lianpo: [] },
+      scopes: { all: [], weekly: [], blitz: [], exam: [], yueyang: [], lunyu: [], quanxue: [], lianpo: [] },
       improvement: [],
       streak: [],
       classRankings: []
@@ -254,7 +254,7 @@
       if (res && res.ok && res.scopes) {
         mem.leaderboards = {
           weekStart: res.weekStart || '',
-          scopes: res.scopes || { all: [], weekly: [], blitz: [], exam: [], yueyang: [], lunyu: [], lianpo: [] },
+          scopes: res.scopes || { all: [], weekly: [], blitz: [], exam: [], yueyang: [], lunyu: [], quanxue: [], lianpo: [] },
           improvement: Array.isArray(res.improvement) ? res.improvement : [],
           streak: Array.isArray(res.streak) ? res.streak : [],
           classRankings: Array.isArray(res.classRankings) ? res.classRankings : []
@@ -906,6 +906,7 @@
           exam: buildScopeList('exam'),
           yueyang: buildScopeList('yueyang'),
           lunyu: buildScopeList('lunyu'),
+          quanxue: buildScopeList('quanxue'),
           lianpo: buildScopeList('lianpo')
         },
         improvement,

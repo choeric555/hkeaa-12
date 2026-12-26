@@ -36,7 +36,16 @@
         badge: '已開放練習',
         summary: '語錄體經典，涵蓋仁德修養、孝道「無違」與「幾諫」之理，以及君子與小人之對比。'
       },
-      { id: 'quanxue', order: 3, title: '《勸學》（節錄）', author: '荀子', dynasty: '戰國', active: false, badge: '建構中' },
+      {
+        id: 'quanxue',
+        order: 3,
+        title: '《勸學》（節錄）',
+        author: '荀子',
+        dynasty: '戰國',
+        active: true,
+        badge: '已開放練習',
+        summary: '荀子開篇立論「學不可以已」，透過青藍冰水、輮木為輪、假輿馬舟楫、騏驥駑馬與螾蟹對比等博喻，闡述學習的意義、善假於物的作用及累積、不舍、專一的態度。'
+      },
       { id: 'xiaoyao', order: 4, title: '《逍遙遊》（節錄）', author: '莊子', dynasty: '戰國', active: false, badge: '建構中' },
       {
         id: 'lianpo',

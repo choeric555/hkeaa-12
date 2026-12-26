@@ -95,6 +95,7 @@
     const passageNames = {
       yueyang: '《岳陽樓記》',
       lunyu: '《論仁、論孝、論君子》',
+      quanxue: '《勸學》（節錄）',
       lianpo: '《廉頗藺相如列傳》',
       cross: '跨篇 DSE 綜合大考'
     };
@@ -393,7 +394,7 @@
     const recs = Array.isArray(studentRecords) ? studentRecords : [];
     const options = opts || {};
     const xp = recs.reduce((acc, r) => acc + Number(r.pointsEarned || r.score * 10 || 0), 0);
-    const bestByPassage = { yueyang: 0, lunyu: 0, lianpo: 0 };
+    const bestByPassage = { yueyang: 0, lunyu: 0, quanxue: 0, lianpo: 0 };
     let bestPct = 0;
     let bestCombo = 0;
     let bestBlitzScore = 0;
