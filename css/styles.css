@@ -2606,3 +2606,93 @@ button, input, select, textarea { font-family: inherit; }
   background: #eef2ff;
   box-shadow: 0 3px 10px rgba(67, 56, 202, 0.15);
 }
+
+/* =========================================================================
+   v23：學生「自訂 DSE 限時模擬卷」與子篇拆分選擇樣式
+   ========================================================================= */
+.custom-mock-banner {
+  background: linear-gradient(135deg, #1e1b4b 0%, #3730a3 55%, #7c2d12 100%);
+  border: 2px solid #f59e0b;
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 10px 26px rgba(30, 27, 75, 0.22);
+}
+
+.mock-unit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.mock-unit-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: var(--indigo-950);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.mock-unit-chip:hover {
+  border-color: var(--indigo);
+  background: #f8faff;
+}
+
+.mock-unit-chip.active {
+  border-color: #4f46e5;
+  border-width: 2px;
+  background: linear-gradient(135deg, #eef2ff 0%, #fffbeb 100%);
+  box-shadow: 0 3px 10px rgba(79, 70, 229, 0.16);
+}
+
+.mock-chk-mark {
+  margin-left: auto;
+  font-size: 1rem;
+  font-weight: 900;
+}
+
+.mock-subgroup-box {
+  background: #ffffff;
+  border: 1.5px dashed #a5b4fc;
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.mock-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.mock-tier-card {
+  text-align: left;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.mock-tier-card:hover {
+  border-color: var(--gold);
+  transform: translateY(-1px);
+}
+
+.mock-tier-card.active {
+  border-color: #d97706;
+  border-width: 2px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  box-shadow: 0 4px 12px rgba(217, 119, 6, 0.2);
+}
+
+.timer-urgent-pill {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  animation: pulse 1.1s infinite;
+}
