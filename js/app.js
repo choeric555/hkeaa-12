@@ -691,14 +691,23 @@
             <div>
               <h3 class="text-serif" style="margin:0 0 6px;color:var(--indigo-900);">📘 一般老師（Viewer 權限）</h3>
               <p class="text-muted" style="margin:0 0 12px;">
-                於超級管理員事先登記後，輸入已登記之學校電郵完成驗證，即可檢視學生真實姓名與表現、清除不當暱稱、刪除異常紀錄及新增學生。
+                於超級管理員事先登記後，準確輸入已登記之學校電郵並輸入管理員提供之密碼完成雙重驗證，即可檢視學生真實姓名與表現、題庫答案及管理紀錄。
               </p>
               <div class="form-group">
                 <label class="form-label" for="genTeacherEmail">已登記之老師電郵 *</label>
                 <input class="input" id="genTeacherEmail" type="email" autocomplete="off" placeholder="請輸入已登記之老師電郵" />
+                <div id="genTeacherEmailStatus" class="text-muted" style="font-size:0.84rem;margin-top:6px;min-height:1.2em;"></div>
               </div>
+              <div class="form-group hidden" id="genTeacherPinBox">
+                <div id="genTeacherPinPrompt" style="background:#eff6ff;border:1.5px solid #93c5fd;color:#1e40af;border-radius:10px;padding:8px 11px;font-size:0.88rem;font-weight:700;margin-bottom:8px;">
+                  🔐 提示：請輸入由管理員提供的密碼
+                </div>
+                <label class="form-label" for="genTeacherPin">一般老師登入密碼（強制後端驗證）*</label>
+                <input class="input" id="genTeacherPin" type="password" inputmode="numeric" autocomplete="off" placeholder="請輸入由管理員提供的密碼" />
+              </div>
+              <div id="genTeacherError" style="color:#b91c1c;font-size:0.85rem;font-weight:600;margin-bottom:8px;min-height:1.1em;"></div>
             </div>
-            <button type="button" class="btn btn-primary" id="btnEnterGeneralTeacher">🔐 驗證並以一般老師進入 ➔</button>
+            <button type="button" class="btn btn-primary" id="btnEnterGeneralTeacher">🔍 核對老師電郵 ➔</button>
           </div>
         </div>
       </div>
@@ -727,17 +736,131 @@
     adminPinEl.onkeydown = (e) => { if (e.key === 'Enter') doAdminLogin(); };
 
     const tchEmailEl = document.getElementById('genTeacherEmail');
+    const tchEmailStatusEl = document.getElementById('genTeacherEmailStatus');
+    const tchPinBoxEl = document.getElementById('genTeacherPinBox');
+    const tchPinPromptEl = document.getElementById('genTeacherPinPrompt');
+    const tchPinEl = document.getElementById('genTeacherPin');
+    const tchErrEl = document.getElementById('genTeacherError');
     const btnTch = document.getElementById('btnEnterGeneralTeacher');
+
+    let verifiedTeacherEmail = '';
+    let lookupTimer = null;
+    let lookupSeq = 0;
+
+    const resetTeacherPinStep = () => {
+      verifiedTeacherEmail = '';
+      tchPinBoxEl.classList.add('hidden');
+      tchPinEl.value = '';
+      btnTch.textContent = '🔍 核對老師電郵 ➔';
+    };
+
+    const isLikelyEmail = (val) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val);
+
+    const verifyTeacherEmail = async (focusPinOnSuccess) => {
+      const email = (tchEmailEl.value || '').trim().toLowerCase();
+      tchErrEl.textContent = '';
+      if (!email || !email.includes('@')) {
+        if (focusPinOnSuccess) {
+          tchErrEl.textContent = '❌ 請輸入有效的已登記老師電郵。';
+          tchEmailEl.focus();
+        }
+        return false;
+      }
+      if (verifiedTeacherEmail && verifiedTeacherEmail === email) {
+        if (focusPinOnSuccess) tchPinEl.focus();
+        return true;
+      }
+      const seq = ++lookupSeq;
+      tchEmailStatusEl.style.color = 'var(--ink-secondary)';
+      tchEmailStatusEl.textContent = '🔎 正在核對老師電郵……';
+      if (focusPinOnSuccess) {
+        btnTch.disabled = true;
+        btnTch.textContent = '🔎 核對老師電郵中……';
+      }
+      const res = await QXF.Storage.lookupTeacherRemote(email);
+      if (seq !== lookupSeq) return false;
+      if (focusPinOnSuccess) btnTch.disabled = false;
+
+      if (res && res.authExpired) {
+        resetTeacherPinStep();
+        tchEmailStatusEl.textContent = '';
+        tchErrEl.textContent = '⚠️ 雲端後端（Apps Script）尚未更新至 v13（老師密碼驗證版），請超級管理員先部署新版 Code.gs。';
+        return false;
+      }
+      if (!res || !res.ok) {
+        resetTeacherPinStep();
+        tchEmailStatusEl.textContent = '';
+        tchErrEl.textContent = '❌ ' + ((res && res.error) || '無法核對老師電郵，請稍後再試。');
+        return false;
+      }
+      if (!res.found) {
+        resetTeacherPinStep();
+        tchEmailStatusEl.textContent = '';
+        tchErrEl.textContent = '❌ 未找到此老師登記資料，請核對電郵或先請超級管理員登記。';
+        return false;
+      }
+
+      verifiedTeacherEmail = email;
+      const hintText = (res.promptHint && String(res.promptHint).trim()) || '提示：請輸入由管理員提供的密碼';
+      tchEmailStatusEl.style.color = '#15803d';
+      tchEmailStatusEl.textContent = '✅ 已核對老師電郵';
+      tchPinPromptEl.textContent = '🔐 ' + hintText;
+      tchPinBoxEl.classList.remove('hidden');
+      btnTch.textContent = '🔐 驗證密碼並以一般老師進入 ➔';
+      if (focusPinOnSuccess) tchPinEl.focus();
+      return true;
+    };
+
+    tchEmailEl.oninput = () => {
+      const val = (tchEmailEl.value || '').trim().toLowerCase();
+      tchErrEl.textContent = '';
+      if (val !== verifiedTeacherEmail) {
+        resetTeacherPinStep();
+        tchEmailStatusEl.textContent = '';
+      }
+      if (lookupTimer) clearTimeout(lookupTimer);
+      if (isLikelyEmail(val)) {
+        lookupTimer = setTimeout(() => { verifyTeacherEmail(false); }, 450);
+      }
+    };
+
+    tchEmailEl.onblur = () => {
+      const val = (tchEmailEl.value || '').trim().toLowerCase();
+      if (lookupTimer) { clearTimeout(lookupTimer); lookupTimer = null; }
+      if (isLikelyEmail(val) && val !== verifiedTeacherEmail) {
+        verifyTeacherEmail(false);
+      }
+    };
+
+    tchPinEl.oninput = () => { tchErrEl.textContent = ''; };
+
     const doTeacherLogin = async () => {
-      const email = (tchEmailEl.value || '').trim();
-      if (!email || !email.includes('@')) { toast('請輸入有效的已登記老師電郵。'); tchEmailEl.focus(); return; }
+      const email = (tchEmailEl.value || '').trim().toLowerCase();
+      tchErrEl.textContent = '';
+      if (!email || !email.includes('@')) {
+        tchErrEl.textContent = '❌ 請輸入有效的已登記老師電郵。';
+        tchEmailEl.focus();
+        return;
+      }
+      if (verifiedTeacherEmail !== email) {
+        await verifyTeacherEmail(true);
+        return;
+      }
+      const pin = (tchPinEl.value || '').trim();
+      if (!pin) {
+        tchErrEl.textContent = '提示：請輸入由管理員提供的密碼';
+        tchPinEl.focus();
+        return;
+      }
       btnTch.disabled = true;
-      btnTch.textContent = '🔐 後端驗證中……';
-      const res = await QXF.Storage.teacherLogin(email);
+      btnTch.textContent = '🔐 後端雙重驗證中……';
+      const res = await QXF.Storage.teacherLogin(email, pin);
       if (!res.ok) {
         btnTch.disabled = false;
-        btnTch.textContent = '🔐 驗證並以一般老師進入 ➔';
-        toast(res.error || '未找到此老師登記資料。');
+        btnTch.textContent = '🔐 驗證密碼並以一般老師進入 ➔';
+        tchErrEl.textContent = '❌ ' + (res.error || '電郵或密碼不正確。');
+        toast(res.error || '電郵或密碼不正確。');
+        tchPinEl.focus();
         return;
       }
       state.user = res.user;
@@ -746,6 +869,7 @@
     };
     btnTch.onclick = doTeacherLogin;
     tchEmailEl.onkeydown = (e) => { if (e.key === 'Enter') doTeacherLogin(); };
+    tchPinEl.onkeydown = (e) => { if (e.key === 'Enter') doTeacherLogin(); };
   }
 
   // =========================================================================

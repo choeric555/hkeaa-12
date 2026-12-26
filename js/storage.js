@@ -382,9 +382,14 @@
       return { ok: true, user: mem.user, bankLoaded: true, lazy: true };
     },
 
-    // ---- 老師後端登入（不暴露老師電郵清單，題庫改為按需分篇載入） ----
-    async teacherLogin(email) {
-      const res = await apiPost('teacherLogin', { email });
+    // ---- 老師電郵後端核對（僅回傳是否已登記與密碼提示，不暴露老師清單） ----
+    async lookupTeacherRemote(email) {
+      return await apiPost('lookupTeacher', { email });
+    },
+
+    // ---- 老師後端登入（電郵＋密碼雙重驗證，不暴露老師電郵清單，題庫改為按需分篇載入） ----
+    async teacherLogin(email, pin) {
+      const res = await apiPost('teacherLogin', { email, pin });
       if (!res || !res.ok) return res || { ok: false, error: '老師登入失敗。' };
       mem.token = res.token;
       mem.expiresAt = Number(res.expiresAt || (Date.now() + 21600 * 1000));
