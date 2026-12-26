@@ -12,8 +12,8 @@
     { id: 'analysis-mc', group: '三、內容分析或整理', title: '內容分析（選擇模式）', desc: '涵蓋 DSE 三項判斷（正確/錯誤/無從判斷）、複選及修辭題。', icon: '⚖️' },
     { id: 'analysis-fill', group: '三、內容分析或整理', title: '內容分析（填充模式）', desc: '原文摘錄（錯漏增字扣分）及核心寫作手法填充。', icon: '📖' },
     { id: 'analysis-table', group: '三、內容分析或整理', title: '內容整理（填表模式）', desc: 'DSE 必考對比表格題，逐格作答並逐格批改。', icon: '📊' },
-    { id: 'short-answer', group: '三、內容分析或整理', title: '內容分析（短答模式）', desc: '2–4 分問答題，附拆題提示與得分重點核對。', icon: '💡' },
-    { id: 'long-answer', group: '三、內容分析或整理', title: '評鑒創意（長答模式）', desc: '4–6 分跨篇比較與創意題，上品可解鎖「評鑒大師」勳章。', icon: '🏆' },
+    { id: 'short-answer', group: '三、內容分析或整理', title: '內容分析（短答模式）', desc: '2–4 分 DSE 文本分析問答，每輪隨機精選 4 題，附拆題提示與分點得分核對。', icon: '💡' },
+    { id: 'long-answer', group: '三、內容分析或整理', title: '綜合分析與評鑑（長答模式）', desc: '4–6 分 DSE 文本論證、比較與評鑑長答，每輪隨機精選 3 題，上品可解鎖「評鑒大師」勳章。', icon: '🏆' },
     { id: 'comprehensive', group: '四、實戰挑戰', title: '本篇綜合小測驗', desc: '混合詞解、句譯、三項判斷、摘錄與短答，計時登榜！', icon: '🔥' }
   ];
 
@@ -27,8 +27,8 @@
     'analysis-mc': 6,
     'analysis-fill': 6,
     'analysis-table': 2,
-    'short-answer': 3,
-    'long-answer': 2,
+    'short-answer': 4,
+    'long-answer': 3,
     'comprehensive': 0
   };
 
@@ -3665,6 +3665,25 @@
           <div class="compare-box"><strong>📌 你的答案</strong>${escapeHtml(fb.studentDisplay)}</div>
           <div class="compare-box"><strong>📖 評分參考／滿分答案舉隅</strong>${escapeHtml(fb.modelDisplay)}</div>
         </div>
+
+        ${fb.isSubjective && Array.isArray(fb.rubricBreakdown) && fb.rubricBreakdown.length ? `
+          <div class="mt-2" style="background:rgba(255,255,255,0.88);border:1px solid rgba(30,58,138,0.14);border-radius:10px;padding:10px 12px;font-size:0.88rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+              <strong style="color:var(--indigo-900);">📋 DSE 分點得分參考</strong>
+              <span class="text-muted" style="font-size:0.78rem;">自動批改以關鍵詞作即時參考，請逐點自行核對是否答中要點</span>
+            </div>
+            <ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px;">
+              ${fb.rubricBreakdown.map((pt, idx) => `
+                <li style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:7px;background:${pt.hit ? 'rgba(16,185,129,0.09)' : 'rgba(245,158,11,0.08)'};">
+                  <span style="color:${pt.hit ? '#065f46' : '#78350f'};">
+                    ${pt.hit ? '✅' : '⬜'} <strong>要點 ${idx + 1}：</strong>${escapeHtml(pt.label)}
+                  </span>
+                  <span class="badge ${pt.hit ? 'badge-jade' : 'badge-gold'}" style="flex-shrink:0;font-size:0.75rem;">${pt.score} 分</span>
+                </li>
+              `).join('')}
+            </ul>
+          </div>
+        ` : ''}
 
         ${fb.hitPoints && fb.hitPoints.length ? `
           <div class="mt-2" style="font-size:0.9rem;color:#065f46;">

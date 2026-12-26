@@ -44,20 +44,24 @@
     const normAns = normalizeTextForMatch(answerText);
     const hit = [];
     const missed = [];
+    const breakdown = [];
     let rawScore = 0;
 
     (rubricPoints || []).forEach((pt) => {
       const kws = pt.keywords || [];
       const matchedCount = kws.filter((kw) => normAns.includes(normalizeTextForMatch(kw))).length;
+      const scoreVal = Number(pt.score || 1);
       if (matchedCount >= 1) {
         hit.push(pt.label);
-        rawScore += Number(pt.score || 1);
+        rawScore += scoreVal;
+        breakdown.push({ label: pt.label, score: scoreVal, hit: true });
       } else {
         missed.push(pt.label);
+        breakdown.push({ label: pt.label, score: scoreVal, hit: false });
       }
     });
 
-    return { hit, missed, rawScore };
+    return { hit, missed, breakdown, rawScore };
   }
 
   const Grader = {
@@ -292,6 +296,12 @@
             praise: '同學尚未輸入答案。可善用上方的「拆題步驟提示」和「作答內容提示」整理思路後再試！',
             hitPoints: [],
             missedPoints: (question.rubricPoints || []).map((p) => p.label),
+            isSubjective: type === 'short' || type === 'long',
+            rubricBreakdown: (question.rubricPoints || []).map((p) => ({
+              label: p.label,
+              score: Number(p.score || 1),
+              hit: false
+            })),
             learningPoint: question.rubricLevels ? question.rubricLevels.top : '作答時記得先審清題目分數，按點分層闡述。'
           };
         }
@@ -345,6 +355,8 @@
           praise,
           hitPoints: evalRes.hit,
           missedPoints: evalRes.missed,
+          isSubjective: type === 'short' || type === 'long',
+          rubricBreakdown: evalRes.breakdown || [],
           learningPoint: question.rubricLevels
             ? `${question.rubricLevels.top}\n${question.rubricLevels.mid}`
             : question.contentHint || '緊扣題目關鍵字眼與文本依據作答，切忌只作空泛描述。'

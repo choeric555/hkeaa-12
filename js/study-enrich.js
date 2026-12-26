@@ -392,7 +392,7 @@
       const fallbackQa = Array.isArray(src.qaStudyGuide) ? src.qaStudyGuide : [];
       if (!existingQa.length) {
         QXF.DATA[pid].studyTool.qaStudyGuide = fallbackQa.slice();
-      } else {
+      } else if (existingQa.length < 8) {
         const seenIds = new Set(existingQa.map((q) => q && q.id).filter(Boolean));
         const merged = existingQa.slice();
         fallbackQa.forEach((q) => {
