@@ -64,6 +64,12 @@
     asnDraftTargetType: 'class',
     asnDraftStuClassFilter: 'ALL',
     asnShowCreateForm: false,
+    customMock: {
+      selectedUnits: ['yueyang'],
+      durationMin: 20,
+      style: 'mixed', // mixed | objective
+      preferPast: true
+    },
     honorsFilters: {
       className: 'ALL',
       studentId: 'ALL',
@@ -274,13 +280,99 @@
     }
   }
 
+  function getSelectableExamUnits() {
+    const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active);
+    const subMap = QXF.CONFIG.PASSAGE_SUBTOPICS || {};
+    const units = [];
+    activePassages.forEach((p) => {
+      if (Array.isArray(subMap[p.id]) && subMap[p.id].length) {
+        subMap[p.id].forEach((sub) => {
+          units.push({
+            unitId: sub.id,
+            passageId: p.id,
+            subKey: sub.subKey,
+            label: sub.label,
+            icon: sub.icon || '📜',
+            parentTitle: sub.groupTitle || p.title,
+            isSubtopic: true
+          });
+        });
+      } else {
+        const icon = p.id === 'yueyang' ? '🏯' : p.id === 'lianpo' ? '🛡️' : '📖';
+        units.push({
+          unitId: p.id,
+          passageId: p.id,
+          subKey: '',
+          label: p.title,
+          icon,
+          parentTitle: p.author || '',
+          isSubtopic: false
+        });
+      }
+    });
+    return units;
+  }
+
+  function getQuestionSubtopics(passageId, q) {
+    if (!q) return [];
+    if (q.subtopic) return Array.isArray(q.subtopic) ? q.subtopic : [String(q.subtopic)];
+    const subText = [
+      q.prompt || '',
+      q.modelAnswer || '',
+      q.explanation || '',
+      q.learningPoint || '',
+      Array.isArray(q.options) ? q.options.join(' ') : '',
+      Array.isArray(q.subItems) ? q.subItems.map((it) => it.text || '').join(' ') : '',
+      Array.isArray(q.pairs) ? q.pairs.map((p) => `${p.left || ''} ${p.right || ''}`).join(' ') : ''
+    ].join(' ');
+
+    if (passageId === 'lunyu') {
+      const cleanText = subText.replace(/《?論仁[、,，\s]*論孝[、,，\s]*論君子》?/g, '');
+      const hits = [];
+      const renRe = /《論仁》|論仁篇|論仁字詞|不仁者|久處約|久「處」約|長處樂|仁者安仁|知者利仁|富與貴|貧與賤|去仁|惡乎成名|終食之間|造次|顛沛|志士仁人|求生以害仁|殺身以成仁|顏淵|克己復禮|天下歸仁|非禮勿視|回雖不敏|請事斯語|為仁由己/;
+      const xiaoRe = /《論孝》|論孝章|論孝篇|論孝字詞|孟懿子|孟孫|樊遲|無違|生事之以禮|生，事之以禮|死葬之以禮|祭之以禮|子游|能養|能「養」|犬馬|不敬|幾諫|見志不從|又敬不違|勞而不怨|父母之年|一則以喜|一則以懼|孝者|事父母|善事父母|不違|問孝|關於「孝」/;
+      const junziRe = /《論君子》|論君子篇|論君子字詞|「論君子」|君子不重|主忠信|無友不如己|勿憚改|勿「憚」改|坦蕩蕩|長戚戚|司馬牛|不憂不懼|內省不疚|斯謂之君子|成人之美|不成人之惡|恥其言|義以為質|義以為「質」|禮以行之|孫以出之|信以成之|君子病無能|君子「病」無能|不病人之不己知|求諸己|求諸人|君子和小人|君子與小人/;
+      if (renRe.test(cleanText)) hits.push('ren');
+      if (xiaoRe.test(cleanText)) hits.push('xiao');
+      if (junziRe.test(cleanText)) hits.push('junzi');
+      return hits;
+    }
+    if (passageId === 'tangshi') {
+      const hits = [];
+      if (/山居秋暝|王維|空山新雨|明月松間|竹喧歸浣女/.test(subText)) hits.push('shanju');
+      if (/月下獨酌|李白|花間一壺酒|舉杯邀明月|永結無情遊/.test(subText)) hits.push('yuexia');
+      if (/登樓|杜甫|花近高樓|錦江春色|北極朝廷|日暮聊為梁甫吟/.test(subText)) hits.push('denglou');
+      return hits;
+    }
+    if (passageId === 'cisan') {
+      const hits = [];
+      if (/念奴嬌|赤壁懷古|蘇軾|大江東去|周瑜|公瑾|一尊還酹江月/.test(subText)) hits.push('niannujiao');
+      if (/聲聲慢|李清照|尋尋覓覓|乍暖還寒|梧桐更兼細雨/.test(subText)) hits.push('shengshengman');
+      if (/青玉案|元夕|辛棄疾|東風夜放花千樹|眾裏尋他千百度|燈火闌珊/.test(subText)) hits.push('qingyuan');
+      return hits;
+    }
+    return [];
+  }
+
   function startQuizTimer() {
     stopTimers();
     timerInterval = setInterval(() => {
       if (!state.quiz || state.quiz.finished) return;
       state.quiz.elapsedSec = Math.floor((Date.now() - state.quiz.startedAt) / 1000);
       const el = document.getElementById('quizTimerDisplay');
-      if (el) el.textContent = `⏱ ${formatDuration(state.quiz.elapsedSec)}`;
+      if (state.quiz.timeLimitSec > 0) {
+        const remain = Math.max(0, state.quiz.timeLimitSec - state.quiz.elapsedSec);
+        state.quiz.timeRemainingSec = remain;
+        if (el) {
+          el.textContent = `⏳ 剩餘 ${formatDuration(remain)}`;
+          el.classList.toggle('timer-urgent-pill', remain <= 120);
+        }
+        if (remain <= 0) {
+          finishQuizSession(true);
+        }
+      } else if (el) {
+        el.textContent = `⏱ ${formatDuration(state.quiz.elapsedSec)}`;
+      }
     }, 1000);
   }
 
@@ -301,6 +393,7 @@
       case 'student-login': renderStudentLogin(root); break;
       case 'teacher-role': renderTeacherRole(root); break;
       case 'passage-select': renderStudentHub(root); break;
+      case 'custom-mock-setup': renderCustomMockSetup(root); break;
       case 'passage-hub': renderPassageHub(root); break;
       case 'study-tool': renderStudyTool(root); break;
       case 'recite-hub':
@@ -1052,6 +1145,22 @@
           </div>
         </div>
 
+        <section class="custom-mock-banner mb-3">
+          <div class="flex-between" style="gap:14px;">
+            <div>
+              <div class="flex-gap mb-1" style="gap:6px;">
+                <span class="badge badge-gold">⏱️ 自訂操卷新功能</span>
+                <span class="badge-dse-past">🔥 最高 1.8× 重賞積分</span>
+              </div>
+              <h3 class="text-serif" style="margin:4px 0;color:#fff;font-size:1.22rem;">⏱️ 自訂 DSE 限時模擬卷（自由組卷・計時重賞）</h3>
+              <p style="margin:0;color:rgba(255,255,255,0.88);font-size:0.86rem;">
+                自由挑選 <strong>1 至多篇</strong>指定篇章（<strong>《論仁》、《論孝》、《論君子》獨立拆分可單選／複選</strong>），自設 <strong>15／20／30／45 分鐘</strong>實戰倒數時限；時限越長、題量越豐，達標（≥65%）即獲高達 <strong>1.8× 倍率 ＋ 80 XP 完卷重賞</strong>！
+              </p>
+            </div>
+            <button type="button" class="btn btn-gold" id="btnOpenCustomMock" style="white-space:nowrap;">⏱️ 立即自訂組卷 ➔</button>
+          </div>
+        </section>
+
         <h3 class="text-serif mb-2" style="color:var(--indigo-900);font-size:1.18rem;">📚 HKDSE 十二篇指定文言篇章（先看精讀翻卡，再闖關奪榮譽狀）</h3>
         <div class="grid-3">
           ${passages.slice().sort((a, b) => Number(Boolean(b.active)) - Number(Boolean(a.active)) || a.order - b.order).map((p) => {
@@ -1216,6 +1325,8 @@
     if (blitzBtn) blitzBtn.onclick = () => withAllPassages(blitzBtn, () => startBlitzChallenge());
     const dailyBtn = document.getElementById('btnStartDaily');
     if (dailyBtn) dailyBtn.onclick = () => withAllPassages(dailyBtn, () => startDailyChallenge());
+    const customMockBtn = document.getElementById('btnOpenCustomMock');
+    if (customMockBtn) customMockBtn.onclick = () => navigate('custom-mock-setup');
 
     const refAsnBtn = document.getElementById('btnRefreshMyAsns');
     if (refAsnBtn) {
@@ -2330,6 +2441,316 @@
   }
 
   // =========================================================================
+  // 學生專屬：⏱️ 自訂 DSE 限時模擬卷（獨立篇章／子篇自由複選 ＋ 15/20/30/45 分鐘重賞）
+  // =========================================================================
+  function renderCustomMockSetup(root) {
+    const units = getSelectableExamUnits();
+    const tiers = QXF.CONFIG.CUSTOM_MOCK_TIERS || [];
+    const cm = state.customMock;
+    const validIds = new Set(units.map((u) => u.unitId));
+    cm.selectedUnits = (cm.selectedUnits || []).filter((id) => validIds.has(id));
+    if (!cm.selectedUnits.length && units.length) cm.selectedUnits = [units[0].unitId];
+    const activeTier = tiers.find((t) => t.minutes === cm.durationMin) || tiers[1] || tiers[0];
+
+    const standaloneUnits = units.filter((u) => !u.isSubtopic);
+    const subGroupsMap = new Map();
+    units.filter((u) => u.isSubtopic).forEach((u) => {
+      if (!subGroupsMap.has(u.passageId)) {
+        subGroupsMap.set(u.passageId, { passageId: u.passageId, title: u.parentTitle, items: [] });
+      }
+      subGroupsMap.get(u.passageId).items.push(u);
+    });
+    const subGroups = Array.from(subGroupsMap.values());
+
+    root.innerHTML = `
+      <div class="card mb-3" style="border-top:5px solid var(--gold);">
+        <div class="flex-between mb-2">
+          <div>
+            <span class="badge badge-gold">⏱️ 自訂 DSE 限時模擬卷</span>
+            <h2 class="text-serif" style="margin:6px 0 4px;color:var(--indigo-900);font-size:1.5rem;">自由配搭篇章與時限・隨機組卷計時重賞</h2>
+            <p class="text-muted" style="margin:0;">針對測驗範圍任選 1 篇或多篇（《論仁》、《論孝》、《論君子》已獨立拆分，日後《唐詩三首》及《詞三首》亦將分首選取），系統自動混合各類題型並優先抽出新題與錯題。</p>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btnBackFromCustomMock">← 返回大廳</button>
+        </div>
+
+        <div class="card-subtle mt-3 mb-3">
+          <div class="flex-between mb-2">
+            <strong style="color:var(--indigo-900);font-size:1rem;">① 選擇考試篇章範圍（可單選 1 篇，或自由複選多篇）</strong>
+            <span class="badge badge-indigo">已選 ${cm.selectedUnits.length} 項</span>
+          </div>
+
+          <div class="mock-unit-grid mb-2">
+            ${standaloneUnits.map((u) => {
+              const checked = cm.selectedUnits.includes(u.unitId);
+              return `
+                <button type="button" class="mock-unit-chip ${checked ? 'active' : ''}" data-unit-id="${escapeHtml(u.unitId)}">
+                  <span style="font-size:1.15rem;">${u.icon}</span>
+                  <div>
+                    <div style="font-weight:800;">${escapeHtml(u.label)}</div>
+                    <div style="font-size:0.75rem;opacity:0.78;">${escapeHtml(u.parentTitle)}</div>
+                  </div>
+                  <span class="mock-chk-mark">${checked ? '✅' : '○'}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          ${subGroups.map((grp) => {
+            const allChecked = grp.items.every((it) => cm.selectedUnits.includes(it.unitId));
+            return `
+              <div class="mock-subgroup-box mt-2">
+                <div class="flex-between mb-2">
+                  <strong style="font-size:0.9rem;color:var(--indigo-900);">📜 ${escapeHtml(grp.title)}（已拆分為獨立子篇，可單獨或複選）</strong>
+                  <button type="button" class="btn btn-outline btn-sm btn-toggle-subgroup" data-sg-pid="${escapeHtml(grp.passageId)}">
+                    ${allChecked ? '取消全選' : '全選本組三則'}
+                  </button>
+                </div>
+                <div class="mock-unit-grid">
+                  ${grp.items.map((u) => {
+                    const checked = cm.selectedUnits.includes(u.unitId);
+                    return `
+                      <button type="button" class="mock-unit-chip ${checked ? 'active' : ''}" data-unit-id="${escapeHtml(u.unitId)}">
+                        <span style="font-size:1.15rem;">${u.icon}</span>
+                        <div>
+                          <div style="font-weight:800;">${escapeHtml(u.label)}</div>
+                          <div style="font-size:0.75rem;opacity:0.78;">獨立子篇</div>
+                        </div>
+                        <span class="mock-chk-mark">${checked ? '✅' : '○'}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="card-subtle mb-3">
+          <strong style="color:var(--indigo-900);font-size:1rem;display:block;margin-bottom:10px;">② 選擇限時與試卷份量（時間越長・題量越豐・積分獎賞越重！）</strong>
+          <div class="mock-tier-grid">
+            ${tiers.map((t) => {
+              const active = t.minutes === cm.durationMin;
+              return `
+                <button type="button" class="mock-tier-card ${active ? 'active' : ''}" data-tier-min="${t.minutes}">
+                  <div class="flex-between mb-1">
+                    <span style="font-weight:900;font-size:1.12rem;color:var(--indigo-900);">⏱️ ${t.minutes} 分鐘</span>
+                    <span class="badge ${t.minutes >= 30 ? 'badge-gold' : 'badge-indigo'}">${t.multiplier}× 積分</span>
+                  </div>
+                  <div style="font-weight:800;font-size:0.92rem;color:var(--cinnabar);margin-bottom:4px;">${escapeHtml(t.label)} ・ 隨機 ${t.totalQ} 題</div>
+                  <div class="text-muted" style="font-size:0.79rem;line-height:1.45;">${escapeHtml(t.desc)}</div>
+                  ${t.bonusXp > 0 ? `<div class="mt-1"><span class="badge badge-jade" style="font-size:0.74rem;">🎁 達標再賞 +${t.bonusXp} XP</span></div>` : ''}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="card-subtle mb-3">
+          <strong style="color:var(--indigo-900);font-size:1rem;display:block;margin-bottom:10px;">③ 題型與抽題偏好</strong>
+          <div class="flex-between" style="gap:10px;">
+            <div class="flex-gap" style="gap:8px;">
+              <button type="button" class="btn btn-sm ${cm.style === 'mixed' ? 'btn-primary' : 'btn-outline'} btn-mock-style" data-mstyle="mixed">🔀 全題型混合（依時限自動配搭短長答，推薦）</button>
+              <button type="button" class="btn btn-sm ${cm.style === 'objective' ? 'btn-primary' : 'btn-outline'} btn-mock-style" data-mstyle="objective">⚡ 純客觀題快改（選擇・填充・配對・判斷・摘錄）</button>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.86rem;font-weight:700;color:#991b1b;cursor:pointer;">
+              <input type="checkbox" id="chkMockPreferPast" ${cm.preferPast ? 'checked' : ''} />
+              <span>🏛️ 優先納入歷屆 DSE 真題</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="hint-panel mb-3" style="font-size:0.85rem;">
+          🛡️ <strong>計時與重賞護榜規則：</strong>倒數歸零時系統將自動結算交卷；準確率達 <strong>≥ ${activeTier.minAcc}%</strong> 即完整觸發 <strong>${activeTier.multiplier}× 時長倍率${activeTier.bonusXp > 0 ? ` ＋ ${activeTier.bonusXp} XP 完卷重賞` : ''}</strong>（未達 ${activeTier.minAcc}% 仍獲基礎鼓勵分，保護金榜公平）。
+        </div>
+
+        <div style="text-align:center;">
+          <button type="button" class="btn btn-gold" id="btnLaunchCustomMock" style="font-size:1.05rem;padding:13px 28px;">
+            🚀 生成隨機試卷並開始計時（${activeTier.minutes} 分鐘・約 ${activeTier.totalQ} 題・${activeTier.multiplier}× 積分）➔
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btnBackFromCustomMock').onclick = () => navigate('passage-select');
+    root.querySelectorAll('[data-unit-id]').forEach((btn) => {
+      btn.onclick = () => {
+        const uid = btn.dataset.unitId;
+        const idx = cm.selectedUnits.indexOf(uid);
+        if (idx >= 0) {
+          if (cm.selectedUnits.length <= 1) { toast('請至少保留選擇一個篇章範圍！'); return; }
+          cm.selectedUnits.splice(idx, 1);
+        } else {
+          cm.selectedUnits.push(uid);
+        }
+        renderCustomMockSetup(root);
+      };
+    });
+    root.querySelectorAll('.btn-toggle-subgroup').forEach((btn) => {
+      btn.onclick = () => {
+        const pid = btn.dataset.sgPid;
+        const grpItems = units.filter((u) => u.passageId === pid).map((u) => u.unitId);
+        const allIn = grpItems.every((id) => cm.selectedUnits.includes(id));
+        if (allIn) {
+          const rest = cm.selectedUnits.filter((id) => !grpItems.includes(id));
+          if (!rest.length) { toast('請至少保留選擇一個篇章範圍！'); return; }
+          cm.selectedUnits = rest;
+        } else {
+          grpItems.forEach((id) => { if (!cm.selectedUnits.includes(id)) cm.selectedUnits.push(id); });
+        }
+        renderCustomMockSetup(root);
+      };
+    });
+    root.querySelectorAll('[data-tier-min]').forEach((btn) => {
+      btn.onclick = () => {
+        cm.durationMin = Number(btn.dataset.tierMin);
+        renderCustomMockSetup(root);
+      };
+    });
+    root.querySelectorAll('.btn-mock-style').forEach((btn) => {
+      btn.onclick = () => {
+        cm.style = btn.dataset.mstyle;
+        renderCustomMockSetup(root);
+      };
+    });
+    const pastChk = document.getElementById('chkMockPreferPast');
+    if (pastChk) pastChk.onchange = () => { cm.preferPast = Boolean(pastChk.checked); };
+    document.getElementById('btnLaunchCustomMock').onclick = (e) => startCustomTimedMock(e.currentTarget);
+  }
+
+  async function startCustomTimedMock(btnEl) {
+    const units = getSelectableExamUnits();
+    const cm = state.customMock;
+    const selectedObjs = units.filter((u) => (cm.selectedUnits || []).includes(u.unitId));
+    if (!selectedObjs.length) { toast('請先勾選至少一個篇章！'); return; }
+
+    const tiers = QXF.CONFIG.CUSTOM_MOCK_TIERS || [];
+    const tier = tiers.find((t) => t.minutes === cm.durationMin) || tiers[1] || tiers[0];
+
+    // 按需載入所選篇章完整題庫
+    const neededPids = Array.from(new Set(selectedObjs.map((u) => u.passageId)));
+    const isGuest = !state.user || state.user.role === 'guest';
+    if (!isGuest && QXF.Storage.isTokenValid()) {
+      const oldText = btnEl ? btnEl.textContent : '';
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ 正在載入完整題庫並隨機組卷……'; }
+      for (let i = 0; i < neededPids.length; i++) {
+        if (!QXF.Storage.isPassageFullLoaded(neededPids[i])) {
+          const r = await QXF.Storage.ensurePassageLoaded(neededPids[i]);
+          if (!r || !r.ok) {
+            if (btnEl) { btnEl.disabled = false; btnEl.textContent = oldText; }
+            toast((r && r.error) || '無法載入篇章題庫，請重試。');
+            return;
+          }
+        }
+      }
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = oldText; }
+    }
+
+    const objModes = ['vocab-mc', 'vocab-fill', 'vocab-match', 'trans-mc', 'analysis-mc', 'analysis-fill'];
+    const subjModes = ['trans-fill', 'analysis-table', 'short-answer'];
+    const longModes = ['long-answer'];
+
+    const smartPickBucket = (list, count) => {
+      if (!list.length || count <= 0) return [];
+      if (cm.preferPast) {
+        const past = list.filter((q) => Boolean(q && q.pastPaper));
+        const reg = list.filter((q) => !q || !q.pastPaper);
+        const pickedPast = QXF.Storage.selectSmartQuestions(state.user, past, Math.min(past.length, Math.max(1, Math.ceil(count * 0.45))));
+        const remain = count - pickedPast.length;
+        const pickedReg = remain > 0 ? QXF.Storage.selectSmartQuestions(state.user, reg, remain) : [];
+        const combined = pickedPast.concat(pickedReg);
+        if (combined.length < count) {
+          const used = new Set(combined.map((x) => x.id));
+          const extra = QXF.Storage.selectSmartQuestions(state.user, past.filter((x) => !used.has(x.id)), count - combined.length);
+          return combined.concat(extra);
+        }
+        return combined;
+      }
+      return QXF.Storage.selectSmartQuestions(state.user, list, count);
+    };
+
+    const unitPools = selectedObjs.map((u) => {
+      const p = QXF.DATA && QXF.DATA[u.passageId];
+      const tag = `${u.icon} ${u.label}`;
+      const collect = (modes) => {
+        const arr = [];
+        const seen = new Set();
+        if (!p || !p.questions) return arr;
+        modes.forEach((mid) => {
+          (p.questions[mid] || []).forEach((q) => {
+            if (!q || (q.id && seen.has(q.id))) return;
+            if (u.isSubtopic) {
+              const subs = getQuestionSubtopics(u.passageId, q);
+              if (!subs.includes(u.subKey)) return;
+            }
+            if (q.id) seen.add(q.id);
+            arr.push(Object.assign({}, q, { _tag: tag, _passageId: u.passageId, _passageTitle: u.label, _modeId: mid }));
+          });
+        });
+        return arr;
+      };
+      return {
+        unit: u,
+        obj: collect(objModes),
+        subj: collect(subjModes),
+        lng: collect(longModes)
+      };
+    });
+
+    const wantLong = cm.style === 'objective' ? 0 : tier.longQ;
+    const wantSubj = cm.style === 'objective' ? 0 : tier.subjQ;
+    const wantObj = Math.max(1, tier.totalQ - wantSubj - wantLong);
+
+    const distributePick = (bucketKey, totalNeed, usedIds) => {
+      if (totalNeed <= 0) return [];
+      const out = [];
+      const perUnit = Math.floor(totalNeed / unitPools.length);
+      let rem = totalNeed % unitPools.length;
+      const shuffledPools = shuffleArray(unitPools);
+      shuffledPools.forEach((up) => {
+        const quota = perUnit + (rem > 0 ? 1 : 0);
+        if (rem > 0) rem -= 1;
+        const avail = up[bucketKey].filter((q) => !q.id || !usedIds.has(q.id));
+        const got = smartPickBucket(avail, quota);
+        got.forEach((q) => { if (q.id) usedIds.add(q.id); out.push(q); });
+      });
+      if (out.length < totalNeed) {
+        const allLeft = unitPools.reduce((acc, up) => acc.concat(up[bucketKey]), []).filter((q) => !q.id || !usedIds.has(q.id));
+        smartPickBucket(allLeft, totalNeed - out.length).forEach((q) => { if (q.id) usedIds.add(q.id); out.push(q); });
+      }
+      return out;
+    };
+
+    const usedIds = new Set();
+    const pickedLong = distributePick('lng', wantLong, usedIds);
+    const pickedSubj = distributePick('subj', wantSubj, usedIds);
+    const pickedObj = distributePick('obj', wantObj + (wantLong - pickedLong.length) + (wantSubj - pickedSubj.length), usedIds);
+
+    // 題序按 DSE 卷一習慣：客觀題先熱身 → 句譯／短答 → 長答壓軸
+    const finalRaw = shuffleArray(pickedObj).concat(shuffleArray(pickedSubj)).concat(pickedLong);
+    if (!finalRaw.length) {
+      toast('所選範圍暫時沒有符合條件的題目，請勾選更多篇章或切換為全題型混合！');
+      return;
+    }
+
+    const questions = finalRaw.map((q) => randomizeSingleQuestion(q, selectedObjs.length > 1 || selectedObjs[0].isSubtopic ? q._tag : ''));
+    const scopeTitle = selectedObjs.map((u) => u.label).join('＋');
+    const recPassageId = neededPids.length === 1 ? neededPids[0] : 'cross';
+
+    launchQuizWithList({
+      passageId: recPassageId,
+      passageTitle: `⏱️ 自訂限時模擬（${scopeTitle}）`,
+      modeId: `custom-mock-${tier.minutes}m`,
+      modeTitle: `${tier.minutes} 分鐘${tier.label}（${questions.length} 題・${tier.multiplier}× 積分）`,
+      questions,
+      xpMultiplier: tier.multiplier,
+      bonusXp: tier.bonusXp,
+      timeLimitSec: tier.minutes * 60,
+      minAccForBonus: tier.minAcc,
+      timedTierLabel: `${tier.minutes} 分鐘${tier.label}`
+    });
+  }
+
+  // =========================================================================
   // 隨機洗牌核心 + 單篇模式 / 跨篇大考 / 今日強心 5 題 / 60 秒極速強攻賽
   // =========================================================================
   function shuffleArray(arr) {
@@ -2412,7 +2833,7 @@
     return ordered.map((q) => randomizeSingleQuestion(q));
   }
 
-  function launchQuizWithList({ passageId, passageTitle, modeId, modeTitle, questions, xpMultiplier = 1, bonusXp = 0, assignmentId = '', assignmentTitle = '' }) {
+  function launchQuizWithList({ passageId, passageTitle, modeId, modeTitle, questions, xpMultiplier = 1, bonusXp = 0, assignmentId = '', assignmentTitle = '', timeLimitSec = 0, minAccForBonus = 0, timedTierLabel = '' }) {
     state.quiz = {
       passageId,
       passageTitle,
@@ -2423,6 +2844,11 @@
       questions,
       xpMultiplier,
       bonusXp,
+      timeLimitSec: Number(timeLimitSec || 0),
+      timeRemainingSec: Number(timeLimitSec || 0),
+      minAccForBonus: Number(minAccForBonus || 0),
+      timedTierLabel: timedTierLabel || '',
+      timedOut: false,
       currentIndex: 0,
       results: [],
       totalScore: 0,
@@ -3030,7 +3456,9 @@
           <div class="text-muted" style="font-size:0.82rem;">逐題即時批改・第 ${quiz.currentIndex + 1} / ${quiz.questions.length} 題</div>
         </div>
         <div class="hud-metrics">
-          <span class="badge badge-indigo" id="quizTimerDisplay">⏱ ${formatDuration(quiz.elapsedSec)}</span>
+          <span class="badge ${quiz.timeLimitSec > 0 && quiz.timeRemainingSec <= 120 ? 'badge-crimson timer-urgent-pill' : 'badge-indigo'}" id="quizTimerDisplay">
+            ${quiz.timeLimitSec > 0 ? `⏳ 剩餘 ${formatDuration(quiz.timeRemainingSec)}` : `⏱ ${formatDuration(quiz.elapsedSec)}`}
+          </span>
           <span class="badge badge-jade">得分：${quiz.totalScore} / ${quiz.maxTotalScore}</span>
           ${quiz.streak >= 2 ? `<span class="combo-pill">🔥 ${quiz.streak} 連勝${mult > 1 ? ` (${mult}×)` : ''}</span>` : ''}
         </div>
@@ -3388,14 +3816,35 @@
     }
   }
 
-  async function finishQuizSession() {
+  async function finishQuizSession(timedOut = false) {
     stopTimers();
     const quiz = state.quiz;
+    if (!quiz || quiz.finished) return;
     quiz.finished = true;
+    quiz.timedOut = Boolean(timedOut);
     quiz.elapsedSec = Math.max(1, Math.floor((Date.now() - quiz.startedAt) / 1000));
+    if (quiz.timeLimitSec > 0 && quiz.elapsedSec > quiz.timeLimitSec) {
+      quiz.elapsedSec = quiz.timeLimitSec;
+    }
+    // 若因限時屆滿自動交卷，補記未作答題目於明細
+    if (quiz.timedOut && quiz.results.length < quiz.questions.length) {
+      for (let i = quiz.results.length; i < quiz.questions.length; i++) {
+        const uq = quiz.questions[i];
+        quiz.results.push({
+          questionId: uq.id,
+          prompt: uq.prompt,
+          score: 0,
+          maxScore: uq.maxScore || 1,
+          studentAnswer: '（時限屆滿未作答）'
+        });
+      }
+    }
     const accuracy = quiz.maxTotalScore > 0 ? Math.round((quiz.totalScore / quiz.maxTotalScore) * 100) : 0;
     const basePts = quiz.totalScore * 12 + (accuracy >= 85 ? 40 : accuracy >= 70 ? 20 : 10) + quiz.bestStreak * 8;
-    let pointsEarned = Math.round(basePts * (quiz.xpMultiplier || 1) + (quiz.bonusXp || 0));
+    const metBonusAcc = !quiz.minAccForBonus || accuracy >= quiz.minAccForBonus;
+    const appliedMult = metBonusAcc ? (quiz.xpMultiplier || 1) : 1;
+    const appliedBonusXp = metBonusAcc ? (quiz.bonusXp || 0) : 0;
+    let pointsEarned = Math.round(basePts * appliedMult + appliedBonusXp);
 
     // 記錄本場已出現之題號（供下次智慧抽題優先抽出未做過的新題）
     QXF.Storage.markQuestionsSeen(state.user, quiz.results.map((r) => r.questionId).filter(Boolean));
@@ -3449,7 +3898,17 @@
       : null;
     const leveledUp = newRankInfo && prevRank && newRankInfo.current.id !== prevRank ? newRankInfo.current : null;
 
-    quiz.summaryStats = { accuracy, pointsEarned, newBadges, newCerts, leveledUp };
+    quiz.summaryStats = {
+      accuracy,
+      pointsEarned,
+      newBadges,
+      newCerts,
+      leveledUp,
+      timedOut: quiz.timedOut,
+      metBonusAcc,
+      appliedMult,
+      appliedBonusXp
+    };
     if (accuracy >= 70 || newBadges.length > 0 || newCerts.length > 0 || leveledUp) launchConfetti();
     navigate('quiz-summary', false);
   }
@@ -3495,6 +3954,15 @@
         <div style="text-align:center;">
           <span class="badge badge-gold">${user.role === 'student' ? '✅ 戰績已同步至雲端龍門金榜' : '🧭 訪客體驗完成'}</span>
           ${quiz.assignmentId ? `<div class="mt-2"><span class="badge badge-jade" style="font-size:0.9rem;padding:6px 12px;">📌 已成功繳交老師指派測驗：「${escapeHtml(quiz.assignmentTitle || quiz.passageTitle)}」！</span></div>` : ''}
+          ${quiz.timeLimitSec > 0 ? `
+            <div class="mt-2">
+              ${quiz.summaryStats.timedOut ? `<span class="badge badge-crimson" style="font-size:0.86rem;padding:5px 11px;">⏰ 測驗時限屆滿，系統已自動結算交卷</span> ` : ''}
+              ${quiz.summaryStats.metBonusAcc
+                ? `<span class="badge badge-gold" style="font-size:0.88rem;padding:5px 12px;">🏆 達標觸發 ${quiz.summaryStats.appliedMult}× 時長重賞${quiz.summaryStats.appliedBonusXp > 0 ? ` ＋ ${quiz.summaryStats.appliedBonusXp} XP 完卷大獎` : ''}！</span>`
+                : `<span class="badge badge-muted" style="font-size:0.85rem;padding:5px 11px;">🛡️ 準確率未達 ${quiz.minAccForBonus}% 門檻（本次以 1.0× 基礎分計，達標即可享 ${quiz.xpMultiplier}× 重賞！）</span>`
+              }
+            </div>
+          ` : ''}
           <h2 class="text-serif mt-2" style="color:var(--indigo-900);font-size:1.75rem;margin-bottom:4px;">🎉 恭喜完成 ${escapeHtml(quiz.passageTitle)}！</h2>
           <p class="text-muted" style="margin-top:0;">${escapeHtml(quiz.modeTitle)} ｜ <strong>${escapeHtml(dseGrade)}</strong></p>
         </div>

@@ -56,6 +56,31 @@
       { id: 'cisan', order: 11, title: '《詞三首》', author: '蘇軾・李清照・辛棄疾', dynasty: '宋', active: false, badge: '建構中' },
       { id: 'yuwo', order: 12, title: '《魚我所欲也》', author: '孟子', dynasty: '戰國', active: false, badge: '建構中' }
     ],
+    // 子篇拆分設定（《論仁論孝論君子》拆為三則；將來《唐詩三首》與《詞三首》開放後亦會自動拆為三首獨立選項）
+    PASSAGE_SUBTOPICS: {
+      lunyu: [
+        { id: 'lunyu:ren', subKey: 'ren', label: '《論仁》', icon: '🌿', groupTitle: '《論仁、論孝、論君子》' },
+        { id: 'lunyu:xiao', subKey: 'xiao', label: '《論孝》', icon: '🏡', groupTitle: '《論仁、論孝、論君子》' },
+        { id: 'lunyu:junzi', subKey: 'junzi', label: '《論君子》', icon: '⚖️', groupTitle: '《論仁、論孝、論君子》' }
+      ],
+      tangshi: [
+        { id: 'tangshi:shanju', subKey: 'shanju', label: '《山居秋暝》（王維）', icon: '🏔️', groupTitle: '《唐詩三首》' },
+        { id: 'tangshi:yuexia', subKey: 'yuexia', label: '《月下獨酌》（李白）', icon: '🌙', groupTitle: '《唐詩三首》' },
+        { id: 'tangshi:denglou', subKey: 'denglou', label: '《登樓》（杜甫）', icon: '🏯', groupTitle: '《唐詩三首》' }
+      ],
+      cisan: [
+        { id: 'cisan:niannujiao', subKey: 'niannujiao', label: '《念奴嬌・赤壁懷古》（蘇軾）', icon: '🌊', groupTitle: '《詞三首》' },
+        { id: 'cisan:shengshengman', subKey: 'shengshengman', label: '《聲聲慢・秋情》（李清照）', icon: '🍂', groupTitle: '《詞三首》' },
+        { id: 'cisan:qingyuan', subKey: 'qingyuan', label: '《青玉案・元夕》（辛棄疾）', icon: '🏮', groupTitle: '《詞三首》' }
+      ]
+    },
+    // 學生「自訂 DSE 限時模擬卷」四段時限與積分獎賞設定（時間越長、題量越豐、達標重賞越高）
+    CUSTOM_MOCK_TIERS: [
+      { minutes: 15, label: '輕量快測', totalQ: 8,  subjQ: 0, longQ: 0, multiplier: 1.15, bonusXp: 0,  minAcc: 65, desc: '8 題客觀快測（詞解・句譯・選擇・三項判斷）' },
+      { minutes: 20, label: '標準小測', totalQ: 12, subjQ: 2, longQ: 0, multiplier: 1.30, bonusXp: 0,  minAcc: 65, desc: '12 題多元實戰（客觀題 ＋ 原文摘錄／短答）' },
+      { minutes: 30, label: '深造操卷', totalQ: 18, subjQ: 4, longQ: 0, multiplier: 1.50, bonusXp: 30, minAcc: 65, desc: '18 題全面操練（涵蓋詞解・句譯・判斷・短答／填表）' },
+      { minutes: 45, label: 'DSE 實戰大操卷', totalQ: 25, subjQ: 5, longQ: 1, multiplier: 1.80, bonusXp: 80, minAcc: 65, desc: '25 題完整模擬（全題型覆蓋含歷屆真題＋長答評鑒）' }
+    ],
     // 前端零洩漏：不存放任何學生姓名、電郵、老師電郵或管理員密碼
     SEED_STUDENTS: [],
     SEED_TEACHERS: [],
