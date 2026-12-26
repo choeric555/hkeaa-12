@@ -17,6 +17,21 @@
     { id: 'comprehensive', group: '四、實戰挑戰', title: '本篇綜合小測驗', desc: '混合詞解、句譯、三項判斷、摘錄與短答，計時登榜！', icon: '🔥' }
   ];
 
+  // 大池抽小量預設每局題數（0 表示全份出題；高頻客觀題庫存較大時每局精選，並優先抽錯題與未做過新題）
+  const SMART_DRAW_LIMITS = {
+    'vocab-mc': 8,
+    'vocab-fill': 8,
+    'vocab-match': 2,
+    'trans-mc': 6,
+    'trans-fill': 4,
+    'analysis-mc': 6,
+    'analysis-fill': 6,
+    'analysis-table': 2,
+    'short-answer': 3,
+    'long-answer': 2,
+    'comprehensive': 0
+  };
+
   const state = {
     view: 'home',
     historyStack: [],
@@ -26,12 +41,20 @@
     lbScope: 'all', // all | class | exam | blitz | yueyang | lunyu
     quiz: null,
     blitz: null,
-    studyTab: 'text', // text | flashcards | glossary | diagram
+    studyTab: 'text', // text | flashcards | content-cards | qa-guide | glossary | diagram
     flippedCards: new Set(),
+    fcFilter: 'all', // all | unmastered
+    contentFcCat: 'ALL',
+    qaKindFilter: 'all', // all | short | long
+    qaOpenState: {},
     adminTab: 'analytics',
     teacherTab: 'records',
     teacherLbScope: 'all',
     teacherLbClass: 'ALL',
+    bankPassageId: 'yueyang',
+    bankModeId: 'ALL',
+    bankShowAnswers: true,
+    bankLoadingPid: '',
     honorsFilters: {
       className: 'ALL',
       studentId: 'ALL',
@@ -821,7 +844,7 @@
                 <div>
                   ${p.active ? `
                     <div class="passage-best-bar mb-2">
-                      <span>📝 題庫：${qCount} 題</span>
+                      <span>${!isGuest && !QXF.Storage.isPassageFullLoaded(p.id) ? '📝 完整題庫（點選即載）' : `📝 題庫：${qCount} 題`}</span>
                       <span style="color:${best !== null && best >= 85 ? 'var(--jade)' : 'var(--indigo-700)'};">
                         ${best !== null ? `最高紀錄：${best}% ${best >= 85 ? '🏅' : ''}` : '尚未挑戰'}
                       </span>
@@ -934,29 +957,59 @@
       btn.onclick = () => { state.hubTab = btn.dataset.htab; renderStudentHub(root); };
     });
 
+    const withAllPassages = async (btnEl, fn) => {
+      if (!isGuest && QXF.Storage.isTokenValid()) {
+        const oldText = btnEl ? btnEl.textContent : '';
+        if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ 載入跨篇題庫…'; }
+        const res = await QXF.Storage.ensureAllActivePassagesLoaded();
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = oldText; }
+        if (!res || !res.ok) { toast((res && res.error) || '無法載入跨篇題庫，請重試。'); return; }
+      }
+      fn();
+    };
+
+    const withSinglePassage = async (pid, btnEl, fn) => {
+      if (!isGuest && QXF.Storage.isTokenValid() && !QXF.Storage.isPassageFullLoaded(pid)) {
+        const oldText = btnEl ? btnEl.textContent : '';
+        if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ 載入中…'; }
+        const res = await QXF.Storage.ensurePassageLoaded(pid);
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = oldText; }
+        if (!res || !res.ok) { toast((res && res.error) || '無法載入此篇題庫，請重試。'); return; }
+      } else if (QXF.applyStudyEnrich) {
+        QXF.applyStudyEnrich();
+      }
+      fn();
+    };
+
     const crossBtn = document.getElementById('btnStartCrossExam');
-    if (crossBtn) crossBtn.onclick = () => startCrossExam();
+    if (crossBtn) crossBtn.onclick = () => withAllPassages(crossBtn, () => startCrossExam());
     const blitzBtn = document.getElementById('btnStartBlitz');
-    if (blitzBtn) blitzBtn.onclick = () => startBlitzChallenge();
+    if (blitzBtn) blitzBtn.onclick = () => withAllPassages(blitzBtn, () => startBlitzChallenge());
     const dailyBtn = document.getElementById('btnStartDaily');
-    if (dailyBtn) dailyBtn.onclick = () => startDailyChallenge();
+    if (dailyBtn) dailyBtn.onclick = () => withAllPassages(dailyBtn, () => startDailyChallenge());
 
     root.querySelectorAll('.open-passage-btn').forEach((btn) => {
-      btn.onclick = () => { state.selectedPassageId = btn.dataset.id; navigate('passage-hub'); };
+      btn.onclick = () => withSinglePassage(btn.dataset.id, btn, () => {
+        state.selectedPassageId = btn.dataset.id;
+        navigate('passage-hub');
+      });
     });
     root.querySelectorAll('.open-study-btn').forEach((btn) => {
-      btn.onclick = () => {
+      btn.onclick = () => withSinglePassage(btn.dataset.id, btn, () => {
         state.selectedPassageId = btn.dataset.id;
         state.studyTab = 'text';
         state.flippedCards = new Set();
+        state.fcFilter = 'all';
+        state.contentFcCat = 'ALL';
+        state.qaKindFilter = 'all';
         navigate('study-tool');
-      };
+      });
     });
     root.querySelectorAll('.open-recite-btn').forEach((btn) => {
-      btn.onclick = () => {
+      btn.onclick = () => withSinglePassage(btn.dataset.id, btn, () => {
         state.selectedPassageId = btn.dataset.id;
         navigate('recite-hub');
-      };
+      });
     });
     root.querySelectorAll('.lb-scope-btn').forEach((btn) => {
       btn.onclick = () => { state.lbScope = btn.dataset.scope; renderStudentHub(root); };
@@ -1169,9 +1222,9 @@
 
     // ---- 錯題重溫冊事件 ----
     const reviewAllBtn = document.getElementById('btnReviewAllMistakes');
-    if (reviewAllBtn) reviewAllBtn.onclick = () => startMistakeReview(null);
+    if (reviewAllBtn) reviewAllBtn.onclick = () => withAllPassages(reviewAllBtn, () => startMistakeReview(null));
     root.querySelectorAll('.btn-review-passage-mistakes').forEach((btn) => {
-      btn.onclick = () => startMistakeReview(btn.dataset.pid);
+      btn.onclick = () => withSinglePassage(btn.dataset.pid, btn, () => startMistakeReview(btn.dataset.pid));
     });
   }
 
@@ -1538,9 +1591,7 @@
 
         ${list.length === 0 ? `<p class="text-muted" style="text-align:center;padding:28px 0;">${isWeekly ? '本週新星榜尚未開張！立即完成一場挑戰，成為本週首位題名強者！📅' : '金榜虛位以待！馬上完成首場練習或 60 秒極速賽，成為首位題名狀元的強者！👑'}</p>` : `
           <div class="podium-grid">
-            ${[1, 0, 2].map((idx) => {
-              const r = top3[idx];
-              if (!r) return `<div></div>`;
+            ${top3.map((r, idx) => {
               const cls = idx === 0 ? 'gold' : idx === 1 ? 'silver' : 'bronze';
               const medal = idx === 0 ? '🥇 狀元位' : idx === 1 ? '🥈 榜眼位' : '🥉 探花位';
               return `
@@ -1581,12 +1632,13 @@
   }
 
   // =========================================================================
-  // 第三層（學生）：單篇練習模式選擇
+  // 第三層（學生）：單篇練習模式選擇（支援「智慧精選抽題」vs「全部題目」）
   // =========================================================================
   function renderPassageHub(root) {
     const passage = QXF.DATA[state.selectedPassageId];
     if (!passage) { navigate('passage-select', false); return; }
     const groups = ['一、詞解', '二、句譯', '三、內容分析或整理', '四、實戰挑戰'];
+    const drawMode = QXF.Storage.getQuizDrawMode();
 
     root.innerHTML = `
       <div class="card mb-3" style="border-top:5px solid var(--indigo);">
@@ -1597,8 +1649,19 @@
             <p class="text-muted" style="margin:0;">${escapeHtml(passage.studyTool.overview)}</p>
           </div>
           <div class="flex-gap">
-            <button type="button" class="btn btn-gold" id="btnOpenStudyTool">📚 四合一精讀翻卡與結構圖</button>
+            <button type="button" class="btn btn-gold" id="btnOpenStudyTool">📚 六合一精讀翻卡與短長答溫習</button>
             <button type="button" class="btn btn-jade" id="btnOpenReciteTool">🎙️ 原文背誦／默寫特訓（${(passage.recitations || []).length} 題）</button>
+          </div>
+        </div>
+
+        <div class="draw-mode-bar mt-3">
+          <div>
+            <strong style="color:var(--indigo-900);font-size:0.88rem;">🎲 智慧抽題設定：</strong>
+            <span class="text-muted" style="font-size:0.82rem;">「智慧精選」會從大題庫每次抽取適量題目，並自動優先抽出<strong>未做過的新題</strong>與<strong>曾答錯的題目</strong>，徹底告別重複感！</span>
+          </div>
+          <div class="flex-gap" style="gap:6px;">
+            <button type="button" class="btn btn-sm ${drawMode === 'smart' ? 'btn-primary' : 'btn-outline'} btn-draw-mode" data-dmode="smart">✨ 智慧精選（防重複）</button>
+            <button type="button" class="btn btn-sm ${drawMode === 'all' ? 'btn-primary' : 'btn-outline'} btn-draw-mode" data-dmode="all">📚 全部題目一次過</button>
           </div>
         </div>
       </div>
@@ -1611,11 +1674,16 @@
             <div class="grid-3">
               ${items.map((m) => {
                 const count = (passage.questions[m.id] || []).length;
+                const lim = SMART_DRAW_LIMITS[m.id] || 0;
+                const willDraw = drawMode === 'smart' && lim > 0 && count > lim ? lim : count;
+                const countLabel = drawMode === 'smart' && lim > 0 && count > lim
+                  ? `精選 ${willDraw} 題／庫存 ${count} 題`
+                  : `${count} 題隨機`;
                 return `
                   <button type="button" class="mode-card start-mode-btn" data-mode="${escapeHtml(m.id)}">
                     <div class="flex-between">
                       <span style="font-size:1.45rem;">${m.icon}</span>
-                      <span class="badge badge-indigo">${count} 題隨機</span>
+                      <span class="badge badge-indigo">${countLabel}</span>
                     </div>
                     <div class="mode-title">${escapeHtml(m.title)}</div>
                     <div class="mode-sub">${escapeHtml(m.desc)}</div>
@@ -1628,9 +1696,18 @@
       }).join('')}
     `;
 
+    root.querySelectorAll('.btn-draw-mode').forEach((btn) => {
+      btn.onclick = () => {
+        QXF.Storage.setQuizDrawMode(btn.dataset.dmode);
+        renderPassageHub(root);
+      };
+    });
     document.getElementById('btnOpenStudyTool').onclick = () => {
       state.studyTab = 'text';
       state.flippedCards = new Set();
+      state.fcFilter = 'all';
+      state.contentFcCat = 'ALL';
+      state.qaKindFilter = 'all';
       navigate('study-tool');
     };
     const recBtn = document.getElementById('btnOpenReciteTool');
@@ -1643,32 +1720,56 @@
   }
 
   // =========================================================================
-  // 四合一精讀工具箱（文白對照、互動字詞翻卡、字詞表、SVG 結構圖）
+  // 六合一精讀工具箱（文白對照、字詞翻卡、內容精讀翻卡、短長答三層溫習、字詞總表、結構圖）
   // =========================================================================
   function renderStudyTool(root) {
+    if (QXF.applyStudyEnrich) QXF.applyStudyEnrich();
     const passage = QXF.DATA[state.selectedPassageId];
     if (!passage) return;
-    const tool = passage.studyTool;
+    const tool = passage.studyTool || {};
+    const glossary = tool.glossary || [];
+    const contentCards = tool.contentFlashcards || [];
+    const qaGuide = tool.qaStudyGuide || [];
+    const masteredSet = QXF.Storage.getMasteredCards(state.user, passage.id);
+
+    const vocabMasteredCount = glossary.filter((_, i) => masteredSet.has(`v_${i}`)).length;
+    const contentMasteredCount = contentCards.filter((c) => masteredSet.has(`c_${c.id}`)).length;
+
+    const visibleVocab = glossary
+      .map((g, idx) => ({ g, idx, cardId: `v_${idx}`, mastered: masteredSet.has(`v_${idx}`) }))
+      .filter((x) => state.fcFilter !== 'unmastered' || !x.mastered);
+
+    const contentCats = ['ALL', '段落結構', '寫作與修辭', '主旨與人物'];
+    const visibleContent = contentCards
+      .map((c) => ({ c, cardId: `c_${c.id}`, mastered: masteredSet.has(`c_${c.id}`) }))
+      .filter((x) => (state.contentFcCat === 'ALL' || x.c.category === state.contentFcCat) && (state.fcFilter !== 'unmastered' || !x.mastered));
+
+    const visibleQa = qaGuide.filter((q) => state.qaKindFilter === 'all' || q.kind === state.qaKindFilter);
+    const isTeacherUser = state.user && (state.user.role === 'admin' || state.user.role === 'teacher');
 
     root.innerHTML = `
       <div class="card mb-3">
         <div class="flex-between">
           <div>
-            <span class="badge badge-gold">四合一溫習工具箱</span>
+            <span class="badge badge-gold">六合一精讀溫習工具箱（Quizlet 概念翻卡＋三層問答溫習）</span>
             <h2 class="text-serif" style="margin:6px 0 0;color:var(--indigo-900);">${escapeHtml(passage.title)} — 課文精讀寶典</h2>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btnBackToModes">🎮 前往揀選闖關模式</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnBackToModes">
+            ${isTeacherUser ? '← 返回老師管理後台' : '🎮 前往揀選闖關模式'}
+          </button>
         </div>
 
         <div class="tabs mt-3">
           <button type="button" class="tab-btn ${state.studyTab === 'text' ? 'active' : ''}" data-stab="text">📖 文白並排對照</button>
-          <button type="button" class="tab-btn ${state.studyTab === 'flashcards' ? 'active' : ''}" data-stab="flashcards">🃏 互動字詞翻卡（${tool.glossary.length} 張）</button>
+          <button type="button" class="tab-btn ${state.studyTab === 'flashcards' ? 'active' : ''}" data-stab="flashcards">🃏 字詞翻卡（${glossary.length}）</button>
+          <button type="button" class="tab-btn ${state.studyTab === 'content-cards' ? 'active' : ''}" data-stab="content-cards">🧠 內容精讀翻卡（${contentCards.length}）</button>
+          <button type="button" class="tab-btn ${state.studyTab === 'qa-guide' ? 'active' : ''}" data-stab="qa-guide">📝 短長答溫習（${qaGuide.length}）</button>
           <button type="button" class="tab-btn ${state.studyTab === 'glossary' ? 'active' : ''}" data-stab="glossary">📑 重點字詞總表</button>
           <button type="button" class="tab-btn ${state.studyTab === 'diagram' ? 'active' : ''}" data-stab="diagram">🗺️ 文章結構圖解</button>
         </div>
 
         <div id="studyPaneContent">
-          ${state.studyTab === 'text' ? tool.paragraphs.map((p) => `
+          ${state.studyTab === 'text' ? (tool.paragraphs || []).map((p) => `
             <div class="mb-3">
               <div class="flex-between mb-1">
                 <strong style="color:var(--indigo-900);">第 ${p.no} 部分／段落</strong>
@@ -1683,27 +1784,167 @@
 
           ${state.studyTab === 'flashcards' ? `
             <div class="flex-between mb-2">
-              <span class="text-muted">點選任一張字詞卡即可翻面查看 HKDSE 標準語譯，考驗自己記熟了多少！</span>
-              <div class="flex-gap">
+              <div class="flex-gap" style="gap:8px;">
+                <span class="badge badge-jade">✅ 已熟記：${vocabMasteredCount} / ${glossary.length} 張</span>
+                <button type="button" class="btn btn-sm ${state.fcFilter === 'all' ? 'btn-primary' : 'btn-outline'} btn-fc-filter" data-fcf="all">全部卡片</button>
+                <button type="button" class="btn btn-sm ${state.fcFilter === 'unmastered' ? 'btn-gold' : 'btn-outline'} btn-fc-filter" data-fcf="unmastered">🔁 只看待重溫（${glossary.length - vocabMasteredCount}）</button>
+              </div>
+              <div class="flex-gap" style="gap:6px;">
                 <button type="button" class="btn btn-outline btn-sm" id="btnFlipAllOpen">全部翻開</button>
                 <button type="button" class="btn btn-outline btn-sm" id="btnFlipAllClose">全部蓋上</button>
               </div>
             </div>
-            <div class="flashcard-grid">
-              ${tool.glossary.map((g, idx) => {
-                const flipped = state.flippedCards.has(idx);
-                return `
-                  <button type="button" class="flashcard ${flipped ? 'flipped' : ''}" data-fc-idx="${idx}">
-                    <div>
-                      <div class="fc-word">「${escapeHtml(g.word)}」</div>
-                      <div class="fc-quote">${escapeHtml(g.quote)}</div>
-                      ${flipped ? `<div class="fc-meaning">✨ 語譯：${escapeHtml(g.meaning)}</div>` : ''}
+            ${visibleVocab.length === 0 ? `
+              <div class="card-subtle" style="text-align:center;padding:28px;">
+                <div style="font-size:2rem;">🌟</div>
+                <strong style="color:var(--jade);">太棒了！本篇全部重點字詞已標記為「已熟記」！</strong>
+              </div>
+            ` : `
+              <div class="flashcard-grid">
+                ${visibleVocab.map(({ g, cardId, mastered }) => {
+                  const flipped = state.flippedCards.has(cardId);
+                  return `
+                    <div class="flashcard ${flipped ? 'flipped' : ''} ${mastered ? 'mastered-card' : ''}" data-fc-id="${escapeHtml(cardId)}" role="button" tabindex="0">
+                      <div>
+                        <div class="flex-between">
+                          <div class="fc-word">「${escapeHtml(g.word)}」</div>
+                          ${mastered ? `<span class="badge badge-jade" style="font-size:0.72rem;">✅ 已熟記</span>` : ''}
+                        </div>
+                        <div class="fc-quote">${escapeHtml(g.quote)}</div>
+                        ${flipped ? `<div class="fc-meaning">✨ 語譯：${escapeHtml(g.meaning)}</div>` : ''}
+                      </div>
+                      <div class="fc-footer">
+                        <span class="fc-hint">${flipped ? '👆 點擊蓋回' : '👆 點擊翻面'}</span>
+                        <button type="button" class="btn-fc-master ${mastered ? 'is-mastered' : ''}" data-master-id="${escapeHtml(cardId)}">
+                          ${mastered ? '🔁 改待重溫' : '✅ 標記已熟記'}
+                        </button>
+                      </div>
                     </div>
-                    <div class="fc-hint">${flipped ? '👆 點擊蓋回卡片' : '👆 點擊翻面看語譯'}</div>
-                  </button>
-                `;
-              }).join('')}
+                  `;
+                }).join('')}
+              </div>
+            `}
+          ` : ''}
+
+          ${state.studyTab === 'content-cards' ? `
+            <div class="hint-panel mb-2" style="font-size:0.86rem;">
+              🧠 <strong>內容精讀翻卡（Quizlet 概念）</strong>：涵蓋本篇<strong>段落結構</strong>、<strong>寫作與修辭</strong>及<strong>主旨與人物</strong>必考精粹。先看正面提問思考，再點擊翻面核對要點！
             </div>
+            <div class="flex-between mb-2">
+              <div class="flex-gap" style="gap:6px;">
+                ${contentCats.map((cat) => `
+                  <button type="button" class="btn btn-sm ${state.contentFcCat === cat ? 'btn-primary' : 'btn-outline'} btn-cfc-cat" data-cfcat="${escapeHtml(cat)}">
+                    ${cat === 'ALL' ? `全部類別（${contentCards.length}）` : escapeHtml(cat)}
+                  </button>
+                `).join('')}
+              </div>
+              <div class="flex-gap" style="gap:6px;">
+                <span class="badge badge-jade">✅ 已熟記 ${contentMasteredCount}/${contentCards.length}</span>
+                <button type="button" class="btn btn-sm ${state.fcFilter === 'unmastered' ? 'btn-gold' : 'btn-outline'} btn-fc-filter" data-fcf="${state.fcFilter === 'unmastered' ? 'all' : 'unmastered'}">
+                  ${state.fcFilter === 'unmastered' ? '顯示全部' : '🔁 只看待重溫'}
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnFlipAllOpen">全部翻開</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnFlipAllClose">全部蓋上</button>
+              </div>
+            </div>
+            ${visibleContent.length === 0 ? `
+              <div class="card-subtle" style="text-align:center;padding:28px;">
+                <div style="font-size:2rem;">🌟</div>
+                <strong style="color:var(--jade);">此篩選範圍內的內容翻卡已全部掌握！</strong>
+              </div>
+            ` : `
+              <div class="content-fc-grid">
+                ${visibleContent.map(({ c, cardId, mastered }) => {
+                  const flipped = state.flippedCards.has(cardId);
+                  return `
+                    <div class="flashcard content-flashcard ${flipped ? 'flipped' : ''} ${mastered ? 'mastered-card' : ''}" data-fc-id="${escapeHtml(cardId)}" role="button" tabindex="0">
+                      <div>
+                        <div class="flex-between mb-1">
+                          <span class="badge badge-indigo">${escapeHtml(c.category)}</span>
+                          ${mastered ? `<span class="badge badge-jade">✅ 已熟記</span>` : ''}
+                        </div>
+                        <div class="cfc-front">${escapeHtml(c.front)}</div>
+                        ${c.quote ? `<div class="fc-quote">「${escapeHtml(c.quote)}」</div>` : ''}
+                        ${flipped ? `<div class="cfc-back">${escapeHtml(c.back)}</div>` : ''}
+                      </div>
+                      <div class="fc-footer">
+                        <span class="fc-hint">${flipped ? '👆 點擊蓋回' : '👆 點擊翻面看精讀要點'}</span>
+                        <button type="button" class="btn-fc-master ${mastered ? 'is-mastered' : ''}" data-master-id="${escapeHtml(cardId)}">
+                          ${mastered ? '🔁 改待重溫' : '✅ 標記已熟記'}
+                        </button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          ` : ''}
+
+          ${state.studyTab === 'qa-guide' ? `
+            <div class="hint-panel mb-3" style="font-size:0.86rem;">
+              📝 <strong>短答與長答精讀溫習（純溫習・不設評分）</strong>：每題提供三層漸進式輔助——先看「<strong>🧭 作答步驟</strong>」掌握審題框架，有需要再開「<strong>💡 作答提示</strong>」，最後核對「<strong>📌 點列答案</strong>」。故意不提供完整段落範文，助你訓練以自己文字串連得分點！
+            </div>
+            <div class="flex-between mb-3">
+              <div class="flex-gap" style="gap:6px;">
+                <button type="button" class="btn btn-sm ${state.qaKindFilter === 'all' ? 'btn-primary' : 'btn-outline'} btn-qa-filter" data-qaf="all">全部題目（${qaGuide.length}）</button>
+                <button type="button" class="btn btn-sm ${state.qaKindFilter === 'short' ? 'btn-primary' : 'btn-outline'} btn-qa-filter" data-qaf="short">💡 短答題（${qaGuide.filter((x) => x.kind === 'short').length}）</button>
+                <button type="button" class="btn btn-sm ${state.qaKindFilter === 'long' ? 'btn-primary' : 'btn-outline'} btn-qa-filter" data-qaf="long">🏆 長答題（${qaGuide.filter((x) => x.kind === 'long').length}）</button>
+              </div>
+              <div class="flex-gap" style="gap:6px;">
+                <button type="button" class="btn btn-outline btn-sm" id="btnQaExpandAll">展開全部要點</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnQaCollapseAll">全部摺疊自測</button>
+              </div>
+            </div>
+            ${visibleQa.length === 0 ? `<p class="text-muted">本篇暫未有此類型的精讀問答題。</p>` : visibleQa.map((qa, idx) => {
+              const openObj = state.qaOpenState[qa.id] || {};
+              return `
+                <article class="qa-study-card mb-3">
+                  <div class="flex-between mb-1">
+                    <div class="flex-gap" style="gap:6px;">
+                      <span class="badge ${qa.kind === 'long' ? 'badge-gold' : 'badge-indigo'}">${qa.kind === 'long' ? '🏆 長答溫習' : '💡 短答溫習'}・${escapeHtml(qa.marks)}</span>
+                      <span class="badge badge-muted">${escapeHtml(qa.tag)}</span>
+                    </div>
+                    <span class="text-muted" style="font-size:0.8rem;">第 ${idx + 1} 題（純溫習・不評分）</span>
+                  </div>
+                  <div class="qa-study-q">${escapeHtml(qa.question)}</div>
+
+                  <div class="qa-tier-bar">
+                    <button type="button" class="btn btn-sm ${openObj.step ? 'btn-primary' : 'btn-outline'} btn-qa-tier" data-qaid="${escapeHtml(qa.id)}" data-tier="step">
+                      🧭 ${openObj.step ? '隱藏' : '查看'}① 作答步驟
+                    </button>
+                    <button type="button" class="btn btn-sm ${openObj.hint ? 'btn-jade' : 'btn-outline'} btn-qa-tier" data-qaid="${escapeHtml(qa.id)}" data-tier="hint">
+                      💡 ${openObj.hint ? '隱藏' : '查看'}② 作答提示
+                    </button>
+                    <button type="button" class="btn btn-sm ${openObj.bullets ? 'btn-gold' : 'btn-outline'} btn-qa-tier" data-qaid="${escapeHtml(qa.id)}" data-tier="bullets">
+                      📌 ${openObj.bullets ? '隱藏' : '核對'}③ 點列答案（${(qa.bullets || []).length} 點）
+                    </button>
+                  </div>
+
+                  ${openObj.step ? `
+                    <div class="qa-tier-box step mt-2">
+                      <strong>🧭 第一步｜作答步驟（審題框架）</strong>
+                      <div style="white-space:pre-line;margin-top:4px;">${escapeHtml(qa.steps)}</div>
+                    </div>
+                  ` : ''}
+
+                  ${openObj.hint ? `
+                    <div class="qa-tier-box hint mt-2">
+                      <strong>💡 第二步｜作答提示（思考線索）</strong>
+                      <div style="white-space:pre-line;margin-top:4px;">${escapeHtml(qa.hint)}</div>
+                    </div>
+                  ` : ''}
+
+                  ${openObj.bullets ? `
+                    <div class="qa-tier-box bullets mt-2">
+                      <strong>📌 第三步｜點列答案（得分要點，請嘗試以自己文句串連）</strong>
+                      <ul class="qa-bullet-list">
+                        ${(qa.bullets || []).map((pt) => `<li>${escapeHtml(pt)}</li>`).join('')}
+                      </ul>
+                    </div>
+                  ` : ''}
+                </article>
+              `;
+            }).join('')}
           ` : ''}
 
           ${state.studyTab === 'glossary' ? `
@@ -1711,7 +1952,7 @@
               <table class="data-table">
                 <thead><tr><th>字詞</th><th>原文例句</th><th>HKDSE 標準語譯</th></tr></thead>
                 <tbody>
-                  ${tool.glossary.map((g) => `
+                  ${glossary.map((g) => `
                     <tr>
                       <td><strong style="color:var(--cinnabar);font-size:1.05rem;">${escapeHtml(g.word)}</strong></td>
                       <td class="text-serif">${escapeHtml(g.quote)}</td>
@@ -1724,29 +1965,88 @@
           ` : ''}
 
           ${state.studyTab === 'diagram' ? `
-            <div class="mt-2">${tool.diagramSvg}</div>
-            <p class="text-muted mt-2" style="text-align:center;">溫習完結構圖後，立即點擊右上角前往挑戰「填表模式」或「60 秒極速強攻賽」！</p>
+            <div class="mt-2">${tool.diagramSvg || ''}</div>
+            <p class="text-muted mt-2" style="text-align:center;">溫習完結構圖後，可切換至「🧠 內容精讀翻卡」或「📝 短長答溫習」鞏固記憶！</p>
           ` : ''}
         </div>
       </div>
     `;
 
-    document.getElementById('btnBackToModes').onclick = () => navigate('passage-hub');
+    document.getElementById('btnBackToModes').onclick = () => {
+      if (isTeacherUser) {
+        navigate(state.user.role === 'admin' ? 'super-admin' : 'general-teacher');
+      } else {
+        navigate('passage-hub');
+      }
+    };
     document.querySelectorAll('[data-stab]').forEach((btn) => {
-      btn.onclick = () => { state.studyTab = btn.dataset.stab; renderStudyTool(root); };
-    });
-    document.querySelectorAll('[data-fc-idx]').forEach((btn) => {
       btn.onclick = () => {
-        const idx = Number(btn.dataset.fcIdx);
-        if (state.flippedCards.has(idx)) state.flippedCards.delete(idx);
-        else state.flippedCards.add(idx);
+        state.studyTab = btn.dataset.stab;
+        state.flippedCards = new Set();
         renderStudyTool(root);
       };
     });
+    document.querySelectorAll('[data-fc-id]').forEach((card) => {
+      card.onclick = (e) => {
+        if (e.target.closest('.btn-fc-master')) return;
+        const cid = card.dataset.fcId;
+        if (state.flippedCards.has(cid)) state.flippedCards.delete(cid);
+        else state.flippedCards.add(cid);
+        renderStudyTool(root);
+      };
+    });
+    document.querySelectorAll('.btn-fc-master').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const nowMastered = QXF.Storage.toggleMasteredCard(state.user, passage.id, btn.dataset.masterId);
+        toast(nowMastered ? '✅ 已標記為「已熟記」！' : '🔁 已移回「待重溫」清單。');
+        renderStudyTool(root);
+      };
+    });
+    document.querySelectorAll('.btn-fc-filter').forEach((btn) => {
+      btn.onclick = () => { state.fcFilter = btn.dataset.fcf; renderStudyTool(root); };
+    });
+    document.querySelectorAll('.btn-cfc-cat').forEach((btn) => {
+      btn.onclick = () => { state.contentFcCat = btn.dataset.cfcat; renderStudyTool(root); };
+    });
+
     const openAll = document.getElementById('btnFlipAllOpen');
-    if (openAll) openAll.onclick = () => { tool.glossary.forEach((_, i) => state.flippedCards.add(i)); renderStudyTool(root); };
+    if (openAll) {
+      openAll.onclick = () => {
+        if (state.studyTab === 'flashcards') visibleVocab.forEach((x) => state.flippedCards.add(x.cardId));
+        else if (state.studyTab === 'content-cards') visibleContent.forEach((x) => state.flippedCards.add(x.cardId));
+        renderStudyTool(root);
+      };
+    }
     const closeAll = document.getElementById('btnFlipAllClose');
     if (closeAll) closeAll.onclick = () => { state.flippedCards.clear(); renderStudyTool(root); };
+
+    document.querySelectorAll('.btn-qa-filter').forEach((btn) => {
+      btn.onclick = () => { state.qaKindFilter = btn.dataset.qaf; renderStudyTool(root); };
+    });
+    document.querySelectorAll('.btn-qa-tier').forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.dataset.qaid;
+        const tier = btn.dataset.tier;
+        state.qaOpenState[id] = Object.assign({}, state.qaOpenState[id]);
+        state.qaOpenState[id][tier] = !state.qaOpenState[id][tier];
+        renderStudyTool(root);
+      };
+    });
+    const qaExp = document.getElementById('btnQaExpandAll');
+    if (qaExp) {
+      qaExp.onclick = () => {
+        visibleQa.forEach((q) => { state.qaOpenState[q.id] = { step: true, hint: true, bullets: true }; });
+        renderStudyTool(root);
+      };
+    }
+    const qaCol = document.getElementById('btnQaCollapseAll');
+    if (qaCol) {
+      qaCol.onclick = () => {
+        visibleQa.forEach((q) => { state.qaOpenState[q.id] = { step: false, hint: false, bullets: false }; });
+        renderStudyTool(root);
+      };
+    }
   }
 
   // =========================================================================
@@ -1862,17 +2162,23 @@
     startQuizTimer();
   }
 
-  function startQuizSession(passageId, modeId) {
+  function startQuizSession(passageId, modeId, opts) {
     const passage = QXF.DATA[passageId];
     const meta = MODE_META.find((m) => m.id === modeId);
     const rawList = (passage && passage.questions[modeId]) || [];
     if (!rawList.length) { toast('此模式暫未有題目。'); return; }
+    const isTeacherPreview = Boolean(opts && opts.teacherPreview);
+    const drawMode = isTeacherPreview ? 'all' : QXF.Storage.getQuizDrawMode();
+    const limit = drawMode === 'smart' ? (SMART_DRAW_LIMITS[modeId] || 0) : 0;
+    const picked = QXF.Storage.selectSmartQuestions(state.user, rawList, limit);
+    const randomized = picked.map((q) => randomizeSingleQuestion(q));
+
     launchQuizWithList({
       passageId,
       passageTitle: passage.title,
       modeId,
-      modeTitle: meta ? meta.title : modeId,
-      questions: prepareRandomizedQuestions(rawList, `${passageId}:${modeId}`),
+      modeTitle: (meta ? meta.title : modeId) + (isTeacherPreview ? '（老師試玩預覽・不計分）' : ''),
+      questions: randomized,
       xpMultiplier: modeId === 'comprehensive' ? 1.15 : 1
     });
   }
@@ -2258,6 +2564,9 @@
     let pointsEarned = rawPoints;
     let dailyCapReached = false;
 
+    // 記錄本場已出現之題號（供下次智慧抽題優先抽出未做過的新題）
+    QXF.Storage.markQuestionsSeen(state.user, quiz.results.map((r) => r.questionId).filter(Boolean));
+
     const user = state.user || { role: 'guest', id: 'guest-local', fullName: '訪客' };
     const uKey = user.role === 'student' ? QXF.Storage.getStudentKey(user) : '';
     const beforeRecs = user.role === 'student' ? QXF.Storage.getStudentRecords(user) : [];
@@ -2594,7 +2903,11 @@
     if (quitBtn) quitBtn.onclick = () => {
       stopTimers();
       state.quiz = null;
-      navigate(state.selectedPassageId ? 'passage-hub' : 'passage-select');
+      if (state.user && (state.user.role === 'admin' || state.user.role === 'teacher')) {
+        navigate(state.user.role === 'admin' ? 'super-admin' : 'general-teacher');
+      } else {
+        navigate(state.selectedPassageId ? 'passage-hub' : 'passage-select');
+      }
     };
 
     if (q.type === 'mc' && !quiz.currentGraded) {
@@ -2727,6 +3040,9 @@
     const accuracy = quiz.maxTotalScore > 0 ? Math.round((quiz.totalScore / quiz.maxTotalScore) * 100) : 0;
     const basePts = quiz.totalScore * 12 + (accuracy >= 85 ? 40 : accuracy >= 70 ? 20 : 10) + quiz.bestStreak * 8;
     let pointsEarned = Math.round(basePts * (quiz.xpMultiplier || 1) + (quiz.bonusXp || 0));
+
+    // 記錄本場已出現之題號（供下次智慧抽題優先抽出未做過的新題）
+    QXF.Storage.markQuestionsSeen(state.user, quiz.results.map((r) => r.questionId).filter(Boolean));
 
     const user = state.user || { role: 'guest', id: 'guest-local', fullName: '訪客' };
     const uKey = user.role === 'student' ? QXF.Storage.getStudentKey(user) : '';
@@ -2922,10 +3238,20 @@
       else startQuizSession(quiz.passageId, quiz.modeId);
     };
     document.getElementById('btnBackHub').onclick = () => {
+      if (state.user && (state.user.role === 'admin' || state.user.role === 'teacher')) {
+        navigate(state.user.role === 'admin' ? 'super-admin' : 'general-teacher');
+        return;
+      }
       state.hubTab = 'lessons';
       navigate('passage-select');
     };
     document.getElementById('btnGoLeaderboard').onclick = () => {
+      if (state.user && (state.user.role === 'admin' || state.user.role === 'teacher')) {
+        if (state.user.role === 'admin') state.adminTab = 'leaderboard';
+        else state.teacherTab = 'leaderboard';
+        navigate(state.user.role === 'admin' ? 'super-admin' : 'general-teacher');
+        return;
+      }
       state.hubTab = 'leaderboard';
       state.lbScope = quiz.isBlitz ? 'blitz' : quiz.modeId === 'cross-exam' ? 'exam' : 'all';
       navigate('passage-select');
@@ -3001,12 +3327,14 @@
           <button type="button" class="tab-btn ${state.teacherTab === 'records' ? 'active' : ''}" data-ttab="records">📊 學習紀錄（按班／按同學）</button>
           <button type="button" class="tab-btn ${state.teacherTab === 'leaderboard' ? 'active' : ''}" data-ttab="leaderboard">🏆 龍門金榜＆爭霸（實名）</button>
           <button type="button" class="tab-btn ${state.teacherTab === 'honors' ? 'active' : ''}" data-ttab="honors">🏅 榮譽狀＆專屬徽章</button>
+          <button type="button" class="tab-btn ${state.teacherTab === 'bank' ? 'active' : ''}" data-ttab="bank">📚 題庫總覽與答案</button>
           <button type="button" class="tab-btn ${state.teacherTab === 'add-student' ? 'active' : ''}" data-ttab="add-student">➕ 輸入學生電郵及姓名</button>
         </div>
 
         ${state.teacherTab === 'records' ? renderAnalyticsPaneHtml(records, students, allRecords, false) : ''}
         ${state.teacherTab === 'leaderboard' ? renderTeacherLeaderboardPaneHtml(students, allRecords) : ''}
         ${state.teacherTab === 'honors' ? renderTeacherHonorsPaneHtml(students, allRecords) : ''}
+        ${state.teacherTab === 'bank' ? renderTeacherBankPaneHtml() : ''}
         ${state.teacherTab === 'add-student' ? `
           <div class="grid-2">
             <div class="card-subtle">
@@ -3070,6 +3398,7 @@
     bindFilterEvents(root, () => renderGeneralTeacher(root), false);
     bindTeacherLeaderboardEvents(root, () => renderGeneralTeacher(root), false);
     bindTeacherHonorsEvents(root, () => renderGeneralTeacher(root), false);
+    bindTeacherBankEvents(root, () => renderGeneralTeacher(root));
 
     root.querySelectorAll('.clear-nick-btn').forEach((btn) => {
       btn.onclick = async () => {
@@ -3124,6 +3453,7 @@
           <button type="button" class="tab-btn ${state.adminTab === 'analytics' ? 'active' : ''}" data-atab="analytics">📊 學習紀錄與匯出</button>
           <button type="button" class="tab-btn ${state.adminTab === 'leaderboard' ? 'active' : ''}" data-atab="leaderboard">🏆 龍門金榜＆爭霸（實名）</button>
           <button type="button" class="tab-btn ${state.adminTab === 'honors' ? 'active' : ''}" data-atab="honors">🏅 榮譽狀＆專屬徽章</button>
+          <button type="button" class="tab-btn ${state.adminTab === 'bank' ? 'active' : ''}" data-atab="bank">📚 題庫總覽與答案</button>
           <button type="button" class="tab-btn ${state.adminTab === 'students' ? 'active' : ''}" data-atab="students">🎓 學生名單（${students.length}）</button>
           <button type="button" class="tab-btn ${state.adminTab === 'teachers' ? 'active' : ''}" data-atab="teachers">👩‍🏫 一般老師（${teachers.length}）</button>
           <button type="button" class="tab-btn ${state.adminTab === 'settings' ? 'active' : ''}" data-atab="settings">⚙️ 雲端設定</button>
@@ -3133,6 +3463,7 @@
           ${state.adminTab === 'analytics' ? renderAnalyticsPaneHtml(filteredRecords, students, allRecords, true) : ''}
           ${state.adminTab === 'leaderboard' ? renderTeacherLeaderboardPaneHtml(students, allRecords) : ''}
           ${state.adminTab === 'honors' ? renderTeacherHonorsPaneHtml(students, allRecords) : ''}
+          ${state.adminTab === 'bank' ? renderTeacherBankPaneHtml() : ''}
           ${state.adminTab === 'students' ? renderAdminStudentsHtml(students) : ''}
           ${state.adminTab === 'teachers' ? renderAdminTeachersHtml(teachers) : ''}
           ${state.adminTab === 'settings' ? renderAdminSettingsHtml(settings) : ''}
@@ -3146,6 +3477,7 @@
     bindFilterEvents(root, () => renderSuperAdmin(root), true);
     bindTeacherLeaderboardEvents(root, () => renderSuperAdmin(root), true);
     bindTeacherHonorsEvents(root, () => renderSuperAdmin(root), true);
+    bindTeacherBankEvents(root, () => renderSuperAdmin(root));
     bindAdminActions(root, filteredRecords);
   }
 
@@ -3434,11 +3766,26 @@
       `;
     };
 
-    const nameBlock = (row) => `
-      <strong>${escapeHtml(row.fullName)}</strong>
-      <span class="badge badge-indigo">${escapeHtml(row.className)} (${escapeHtml(row.classNo)}號)</span>
-      ${row.nickname ? `<span class="badge badge-muted">暱稱：${escapeHtml(row.nickname)}</span>` : ''}
-      <span class="badge badge-gold">${row.rankIcon} ${escapeHtml(row.rankTitle)}</span>
+    const renderTeacherRankCard = (medal, row, extraBadgesHtml, scoreHtml, subHtml) => `
+      <div class="teacher-rank-row">
+        <div class="trank-top">
+          <div class="trank-left">
+            <div class="trank-medal">${medal}</div>
+            <div class="trank-identity">
+              <strong class="trank-fullname">${escapeHtml(row.fullName)}</strong>
+              <span class="badge badge-indigo">${escapeHtml(row.className)} (${escapeHtml(row.classNo)}號)</span>
+              <span class="badge badge-gold">${row.rankIcon} ${escapeHtml(row.rankTitle)}</span>
+              ${row.nickname ? `<span class="badge badge-muted">暱稱：${escapeHtml(row.nickname)}</span>` : ''}
+              ${extraBadgesHtml || ''}
+            </div>
+          </div>
+          <div class="trank-score">${scoreHtml}</div>
+        </div>
+        <div class="trank-bottom">
+          <div class="trank-stats">${subHtml}</div>
+          ${rowActions(row)}
+        </div>
+      </div>
     `;
 
     if (scope === 'improvement') {
@@ -3454,19 +3801,13 @@
         </div>
         ${impList.length === 0 ? `<p class="text-muted" style="text-align:center;padding:28px 0;">目前條件下暫未有同篇進步紀錄。</p>` : impList.map((row, i) => {
           const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
-          return `
-            <div class="rank-row">
-              <div class="rank-medal">${medal}</div>
-              <div class="rank-info">
-                <div class="rank-name">${nameBlock(row)}</div>
-                <div class="rank-sub">突破篇章：<strong>${escapeHtml(row.passageTitle)}</strong>（由 ${row.baselineAcc}% ➔ <strong>${row.bestAcc}%</strong>，共戰 ${row.attemptsOnPassage} 場）</div>
-              </div>
-              <div class="flex-gap" style="gap:8px;">
-                <span class="imp-delta-pill">📈 +${row.delta}%</span>
-                ${rowActions(row)}
-              </div>
-            </div>
-          `;
+          return renderTeacherRankCard(
+            medal,
+            row,
+            '',
+            `<span class="imp-delta-pill">📈 +${row.delta}%</span>`,
+            `突破篇章：<strong>${escapeHtml(row.passageTitle)}</strong>（由 ${row.baselineAcc}% ➔ <strong>${row.bestAcc}%</strong>，共戰 ${row.attemptsOnPassage} 場）`
+          );
         }).join('')}
       `;
     }
@@ -3484,22 +3825,14 @@
         </div>
         ${stList.length === 0 ? `<p class="text-muted" style="text-align:center;padding:28px 0;">目前條件下暫未有打卡紀錄。</p>` : stList.map((row, i) => {
           const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
-          return `
-            <div class="rank-row">
-              <div class="rank-medal">${medal}</div>
-              <div class="rank-info">
-                <div class="rank-name">
-                  ${nameBlock(row)}
-                  <span class="badge ${row.activeToday ? 'badge-jade' : 'badge-muted'}">${row.activeToday ? '✅ 今日已打卡' : '⏳ 今日待打卡'}</span>
-                </div>
-                <div class="rank-sub">🏅 歷史最長連勝：<strong>${row.bestStreak} 天</strong> ・ 累計溫習 ${row.activeDays} 天 ・ 總積分 ${row.totalXp} XP</div>
-              </div>
-              <div class="flex-gap" style="gap:8px;">
-                <span class="streak-fire-pill">🔥 ${row.currentStreak} 天</span>
-                ${rowActions(row)}
-              </div>
-            </div>
-          `;
+          const todayBadge = `<span class="badge ${row.activeToday ? 'badge-jade' : 'badge-muted'}">${row.activeToday ? '✅ 今日已打卡' : '⏳ 今日待打卡'}</span>`;
+          return renderTeacherRankCard(
+            medal,
+            row,
+            todayBadge,
+            `<span class="streak-fire-pill">🔥 ${row.currentStreak} 天</span>`,
+            `🏅 歷史最長連勝：<strong>${row.bestStreak} 天</strong> ・ 累計溫習 ${row.activeDays} 天 ・ 總積分 ${row.totalXp} XP`
+          );
         }).join('')}
       `;
     }
@@ -3565,9 +3898,7 @@
 
       ${list.length === 0 ? `<p class="text-muted" style="text-align:center;padding:28px 0;">目前條件下暫未有同學上榜。</p>` : `
         <div class="podium-grid">
-          ${[1, 0, 2].map((idx) => {
-            const r = top3[idx];
-            if (!r) return `<div></div>`;
+          ${top3.map((r, idx) => {
             const cls = idx === 0 ? 'gold' : idx === 1 ? 'silver' : 'bronze';
             const medal = idx === 0 ? '🥇 狀元位' : idx === 1 ? '🥈 榜眼位' : '🥉 探花位';
             return `
@@ -3583,26 +3914,287 @@
           }).join('')}
         </div>
 
-        <div>
+        <div class="teacher-rank-list">
           ${list.map((row, i) => {
             const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
-            return `
-              <div class="rank-row">
-                <div class="rank-medal">${medal}</div>
-                <div class="rank-info">
-                  <div class="rank-name">${nameBlock(row)}</div>
-                  <div class="rank-sub">完成 ${row.attempts} 場 ・ 平均準確率 ${row.avgAcc}% ・ 最高 ${row.bestPct}%${row.currentStreak ? ` ・ 🔥 連打 ${row.currentStreak} 天` : ''}</div>
-                </div>
-                <div class="flex-gap" style="gap:8px;">
-                  <div class="rank-xp">${scoreDisplay(row)}</div>
-                  ${rowActions(row)}
-                </div>
-              </div>
-            `;
+            return renderTeacherRankCard(
+              medal,
+              row,
+              '',
+              `<span class="rank-xp">${scoreDisplay(row)}</span>`,
+              `完成 <strong>${row.attempts}</strong> 場 ・ 平均準確率 <strong>${row.avgAcc}%</strong> ・ 最高 ${row.bestPct}%${row.currentStreak ? ` ・ 🔥 連打 ${row.currentStreak} 天` : ''}`
+            );
           }).join('')}
         </div>
       `}
     `;
+  }
+
+  // =========================================================================
+  // 老師／超級管理員專屬：📚 題庫總覽與備課檢視（檢視全部題型設題與參考答案）
+  // =========================================================================
+  function renderTeacherBankPaneHtml() {
+    const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active);
+    if (!activePassages.some((p) => p.id === state.bankPassageId) && activePassages.length) {
+      state.bankPassageId = activePassages[0].id;
+    }
+    const pid = state.bankPassageId;
+    const isFullLoaded = QXF.Storage.isPassageFullLoaded(pid);
+    const passage = QXF.DATA && QXF.DATA[pid];
+    const showAns = state.bankShowAnswers !== false;
+
+    const headerBar = `
+      <div class="teacher-realname-bar mb-3">
+        <div class="flex-between">
+          <div>
+            <strong>📚 教師專屬：全題型題庫總覽與課堂備課檢視</strong>
+            <div style="font-size:0.83rem;margin-top:2px;">可按篇章與題型查閱全部選擇、填充、配對、三項判斷、填表、短答、長答及背默設題與評分參考；按「隱藏答案」即可作課堂大螢幕提問！</div>
+          </div>
+          <div class="flex-gap" style="gap:6px;">
+            <button type="button" class="btn btn-sm ${showAns ? 'btn-outline' : 'btn-gold'}" id="btnToggleBankAns">
+              ${showAns ? '🙈 隱藏答案（課堂提問）' : '👁️ 顯示全部參考答案'}
+            </button>
+            <button type="button" class="btn btn-jade btn-sm" id="btnBankOpenStudy">📖 查看本篇六合一精讀</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-subtle mb-3">
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">① 選擇篇章（按需即時載入完整題庫）</label>
+            <select class="select" id="bankPassageSelect">
+              ${activePassages.map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === pid ? 'selected' : ''}>第 ${p.order} 篇・${escapeHtml(p.title)}（${escapeHtml(p.author)}）</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">② 篩選題型模式</label>
+            <select class="select" id="bankModeSelect">
+              <option value="ALL" ${state.bankModeId === 'ALL' ? 'selected' : ''}>全部題型（11 種練習＋背默）</option>
+              ${MODE_META.map((m) => `<option value="${escapeHtml(m.id)}" ${state.bankModeId === m.id ? 'selected' : ''}>${m.icon} ${escapeHtml(m.title)}</option>`).join('')}
+              <option value="recitations" ${state.bankModeId === 'recitations' ? 'selected' : ''}>🎙️ 原文背誦／默寫題庫</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    `;
+
+    if (!isFullLoaded && QXF.Storage.isTokenValid()) {
+      return `
+        ${headerBar}
+        <div class="card-subtle" style="text-align:center;padding:34px 16px;">
+          <div style="font-size:1.8rem;">⏳</div>
+          <strong style="color:var(--indigo-900);">正在從安全後端按需載入本篇完整題庫……</strong>
+          <div class="text-muted mt-1">首次點選該篇章載入後將暫存於記憶體，之後切換即時開啟！</div>
+        </div>
+      `;
+    }
+
+    if (!passage || !passage.questions) {
+      return `${headerBar}<p class="text-muted">暫未讀取到此篇章題庫，請點擊重新整理或切換篇章。</p>`;
+    }
+
+    const renderSingleBankQuestion = (q, idx) => {
+      let bodyHtml = '';
+      if (q.type === 'mc' && Array.isArray(q.options)) {
+        bodyHtml = `
+          <div class="bank-opt-list">
+            ${q.options.map((opt, i) => `
+              <div class="bank-opt-item ${showAns && i === q.answerIndex ? 'is-ans' : ''}">
+                ${showAns && i === q.answerIndex ? '✅ ' : ''}${escapeHtml(opt)}
+              </div>
+            `).join('')}
+          </div>
+        `;
+      } else if (q.type === 'judge3' && Array.isArray(q.subItems)) {
+        const cMap = {};
+        (q.choices || []).forEach((c) => { cMap[c.key] = c.label; });
+        bodyHtml = `
+          <ul class="qa-bullet-list" style="margin-top:6px;">
+            ${q.subItems.map((it) => `
+              <li>
+                ${escapeHtml(it.text)}
+                ${showAns ? `<span class="badge badge-jade" style="margin-left:6px;">答案：${escapeHtml(it.answer)}. ${escapeHtml(cMap[it.answer] || '')}</span>` : ''}
+              </li>
+            `).join('')}
+          </ul>
+        `;
+      } else if (q.type === 'match' && Array.isArray(q.pairs)) {
+        bodyHtml = `
+          <div class="table-wrap mt-2">
+            <table class="data-table" style="min-width:340px;">
+              <thead><tr><th>左欄字詞／文句</th><th>對應語譯</th></tr></thead>
+              <tbody>
+                ${q.pairs.map((p) => `<tr><td><strong>${escapeHtml(p.left)}</strong></td><td>${showAns ? escapeHtml(p.right) : '<span class="text-muted">（已隱藏）</span>'}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } else if (q.type === 'table' && Array.isArray(q.rows)) {
+        bodyHtml = `
+          <div class="table-wrap mt-2">
+            <table class="dse-table">
+              <thead><tr>${(q.columns || []).map((c) => `<th>${escapeHtml(c)}</th>`).join('')}</tr></thead>
+              <tbody>
+                ${q.rows.map((row) => `
+                  <tr>
+                    <th>${escapeHtml(row.rowHeader)}</th>
+                    ${(row.cells || []).map((cell) => `
+                      <td ${cell.colSpan ? `colspan="${cell.colSpan}"` : ''}>
+                        ${cell.fixedText
+                          ? escapeHtml(cell.fixedText)
+                          : showAns
+                            ? `<div style="color:#065f46;font-weight:700;">${escapeHtml(cell.model || '')}</div>`
+                            : `<span class="text-muted">（學生作答格）</span>`
+                        }
+                      </td>
+                    `).join('')}
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      const ansBlock = showAns ? `
+        <div class="bank-answer-box mt-2">
+          ${q.modelAnswer ? `<div><strong>📖 參考答案：</strong><span style="white-space:pre-line;">${escapeHtml(q.modelAnswer)}</span></div>` : ''}
+          ${Array.isArray(q.acceptedAnswers) && q.acceptedAnswers.length ? `<div class="mt-1"><strong>✅ 系統接受語譯：</strong>${escapeHtml(q.acceptedAnswers.join(' ／ '))}</div>` : ''}
+          ${Array.isArray(q.rubricPoints) && q.rubricPoints.length ? `
+            <div class="mt-1">
+              <strong>🎯 評分要點：</strong>
+              <ul class="qa-bullet-list">
+                ${q.rubricPoints.map((pt) => `<li>${escapeHtml(pt.label)}（${pt.score || 1} 分）</li>`).join('')}
+              </ul>
+            </div>
+          ` : ''}
+          ${q.stepHint ? `<div class="mt-1"><strong>🧭 拆題提示：</strong>${escapeHtml(q.stepHint)}</div>` : ''}
+          ${q.contentHint ? `<div class="mt-1"><strong>💡 內容提示：</strong>${escapeHtml(q.contentHint)}</div>` : ''}
+          ${q.explanation || q.learningPoint ? `<div class="mt-1"><strong>👩‍🏫 解析／學習重點：</strong><span style="white-space:pre-line;">${escapeHtml(q.explanation || q.learningPoint)}</span></div>` : ''}
+        </div>
+      ` : '';
+
+      return `
+        <div class="bank-q-card mb-2">
+          <div class="flex-between mb-1">
+            <strong style="color:var(--indigo-900);">第 ${idx + 1} 題</strong>
+            <span class="badge badge-indigo">滿分 ${q.maxScore || 1} 分・${escapeHtml(q.type || '')}</span>
+          </div>
+          <div class="bank-q-prompt">${escapeHtml(q.prompt)}</div>
+          ${bodyHtml}
+          ${ansBlock}
+        </div>
+      `;
+    };
+
+    const modeSections = [];
+    const targetModes = state.bankModeId === 'ALL'
+      ? MODE_META
+      : MODE_META.filter((m) => m.id === state.bankModeId);
+
+    targetModes.forEach((m) => {
+      const list = (passage.questions && passage.questions[m.id]) || [];
+      if (!list.length) return;
+      modeSections.push(`
+        <section class="bank-section mb-3">
+          <div class="flex-between mb-2">
+            <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.08rem;">${m.icon} ${escapeHtml(m.title)}（共 ${list.length} 題）</h3>
+            <button type="button" class="btn btn-outline btn-sm btn-teacher-preview-mode" data-pid="${escapeHtml(pid)}" data-mode="${escapeHtml(m.id)}">🎮 模擬學生試玩（不計分）</button>
+          </div>
+          ${list.map((q, i) => renderSingleBankQuestion(q, i)).join('')}
+        </section>
+      `);
+    });
+
+    if (state.bankModeId === 'ALL' || state.bankModeId === 'recitations') {
+      const recList = passage.recitations || [];
+      if (recList.length) {
+        modeSections.push(`
+          <section class="bank-section mb-3">
+            <h3 class="text-serif mb-2" style="margin-top:0;color:var(--indigo-900);font-size:1.08rem;">🎙️ 原文背誦／默寫題庫（共 ${recList.length} 題）</h3>
+            ${recList.map((rc, i) => `
+              <div class="bank-q-card mb-2">
+                <div class="flex-between mb-1">
+                  <strong>第 ${i + 1} 題・${escapeHtml(rc.title || rc.label || '背默選段')}</strong>
+                  ${rc.difficulty ? `<span class="badge badge-gold">${escapeHtml(rc.difficulty)}</span>` : ''}
+                </div>
+                ${rc.prompt ? `<div class="text-muted mb-1">${escapeHtml(rc.prompt)}</div>` : ''}
+                ${showAns ? `<div class="bank-answer-box text-serif" style="white-space:pre-line;">${escapeHtml(rc.text || rc.answer || '')}</div>` : `<div class="text-muted">（原文答案已隱藏）</div>`}
+              </div>
+            `).join('')}
+          </section>
+        `);
+      }
+    }
+
+    const totalShown = targetModes.reduce((acc, m) => acc + ((passage.questions && passage.questions[m.id]) || []).length, 0);
+    return `
+      ${headerBar}
+      <div class="mb-2 text-muted" style="font-size:0.84rem;">
+        目前顯示：<strong>${escapeHtml(passage.title)}</strong>（練習題共 ${totalShown} 題，背默題 ${(passage.recitations || []).length} 題）
+      </div>
+      ${modeSections.length ? modeSections.join('') : `<p class="text-muted">此分類下暫無題目。</p>`}
+    `;
+  }
+
+  function bindTeacherBankEvents(root, rerender) {
+    const pid = state.bankPassageId;
+    const isOnBankTab =
+      (state.view === 'super-admin' && state.adminTab === 'bank') ||
+      (state.view === 'general-teacher' && state.teacherTab === 'bank');
+
+    if (isOnBankTab && QXF.Storage.isTokenValid() && !QXF.Storage.isPassageFullLoaded(pid) && state.bankLoadingPid !== pid) {
+      state.bankLoadingPid = pid;
+      QXF.Storage.ensurePassageLoaded(pid).then((res) => {
+        state.bankLoadingPid = '';
+        if (res && res.ok) {
+          rerender();
+        } else {
+          toast((res && res.error) || '載入題庫失敗。');
+        }
+      });
+    }
+
+    const pSel = document.getElementById('bankPassageSelect');
+    if (pSel) {
+      pSel.onchange = (e) => {
+        state.bankPassageId = e.target.value;
+        rerender();
+      };
+    }
+    const mSel = document.getElementById('bankModeSelect');
+    if (mSel) {
+      mSel.onchange = (e) => {
+        state.bankModeId = e.target.value;
+        rerender();
+      };
+    }
+    const ansBtn = document.getElementById('btnToggleBankAns');
+    if (ansBtn) {
+      ansBtn.onclick = () => {
+        state.bankShowAnswers = !state.bankShowAnswers;
+        rerender();
+      };
+    }
+    const studyBtn = document.getElementById('btnBankOpenStudy');
+    if (studyBtn) {
+      studyBtn.onclick = async () => {
+        if (QXF.Storage.isTokenValid() && !QXF.Storage.isPassageFullLoaded(state.bankPassageId)) {
+          await QXF.Storage.ensurePassageLoaded(state.bankPassageId);
+        }
+        state.selectedPassageId = state.bankPassageId;
+        state.studyTab = 'content-cards';
+        state.flippedCards = new Set();
+        navigate('study-tool');
+      };
+    }
+    root.querySelectorAll('.btn-teacher-preview-mode').forEach((btn) => {
+      btn.onclick = () => {
+        state.selectedPassageId = btn.dataset.pid;
+        startQuizSession(btn.dataset.pid, btn.dataset.mode, { teacherPreview: true });
+      };
+    });
   }
 
   function bindTeacherLeaderboardEvents(root, rerender, isSuperAdmin) {

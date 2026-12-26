@@ -46,7 +46,10 @@
         certNicknames: {},
         certHideClassNo: {},
         mistakesByUser: {},
-        clearedMistakeUsers: {}
+        clearedMistakeUsers: {},
+        seenQuestionsByUser: {},
+        masteredCardsByUser: {},
+        quizDrawMode: 'smart' // 'smart'（精選大池抽小量）| 'all'（全部題目）
       }
     };
   }
@@ -77,7 +80,10 @@
             certNicknames: {},
             certHideClassNo: {},
             mistakesByUser: {},
-            clearedMistakeUsers: {}
+            clearedMistakeUsers: {},
+            seenQuestionsByUser: {},
+            masteredCardsByUser: {},
+            quizDrawMode: 'smart'
           },
           parsed.prefs || {}
         )
@@ -103,6 +109,7 @@
     myRecords: [],
     blitzTodayCount: 0,
     bankLoaded: false,
+    loadedPassages: {},
     publicMeta: {
       years: (QXF.CONFIG.DEFAULT_YEARS || []).slice(),
       classes: (QXF.CONFIG.DEFAULT_CLASSES || []).slice()
@@ -217,6 +224,7 @@
       mem.myRecords = [];
       mem.blitzTodayCount = 0;
       mem.bankLoaded = false;
+      mem.loadedPassages = {};
       mem.adminData = { students: [], teachers: [], records: [] };
       // 還原為訪客示範題庫，從記憶體徹底移除完整題庫
       if (QXF.DEMO_DATA) {
@@ -224,6 +232,7 @@
       } else {
         QXF.DATA = {};
       }
+      if (QXF.applyStudyEnrich) QXF.applyStudyEnrich();
     },
 
     // ---- 公開安全端點（零 PII） ----
@@ -285,19 +294,66 @@
       return await apiPost('lookupStudent', { year, className, classNo });
     },
 
-    // ---- 載入完整題庫至記憶體（憑 6 小時 Token，絕不寫入 localStorage） ----
-    async loadFullQuestionBank() {
-      if (!this.isTokenValid()) return { ok: false, error: '尚未通過登入驗證。' };
+    // ---- 按需分篇載入完整題庫至記憶體（憑 6 小時 Token，大幅減輕 12 篇載入負擔，絕不寫入 localStorage） ----
+    isPassageFullLoaded(passageId) {
+      return Boolean(this.isTokenValid() && passageId && mem.loadedPassages[passageId] && QXF.DATA && QXF.DATA[passageId]);
+    },
+
+    async ensurePassageLoaded(passageId) {
+      if (!passageId) return { ok: false, error: '未指定篇章編號。' };
+      if (!this.isTokenValid()) {
+        // 訪客模式直接沿用精選示範題庫
+        if (QXF.applyStudyEnrich) QXF.applyStudyEnrich();
+        return { ok: Boolean(QXF.DATA && QXF.DATA[passageId]), demo: true };
+      }
+      if (mem.loadedPassages[passageId] && QXF.DATA && QXF.DATA[passageId]) {
+        if (QXF.applyStudyEnrich) QXF.applyStudyEnrich();
+        return { ok: true, cached: true };
+      }
+      const res = await apiPost('getQuestionBank', { passageId });
+      if (res && res.ok && res.passages && res.passages[passageId]) {
+        QXF.DATA = QXF.DATA || {};
+        QXF.DATA[passageId] = res.passages[passageId];
+        mem.loadedPassages[passageId] = true;
+        if (QXF.applyStudyEnrich) QXF.applyStudyEnrich();
+        return { ok: true, passageId };
+      }
+      return { ok: false, error: (res && res.error) || '無法載入此篇完整題庫，請重試。' };
+    },
+
+    async ensureAllActivePassagesLoaded() {
+      if (!this.isTokenValid()) {
+        if (QXF.applyStudyEnrich) QXF.applyStudyEnrich();
+        return { ok: true, demo: true };
+      }
+      const activeIds = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active).map((p) => p.id);
+      const missing = activeIds.filter((pid) => !mem.loadedPassages[pid] || !QXF.DATA || !QXF.DATA[pid]);
+      if (!missing.length) {
+        mem.bankLoaded = true;
+        if (QXF.applyStudyEnrich) QXF.applyStudyEnrich();
+        return { ok: true, cached: true };
+      }
+      if (missing.length === 1) {
+        const singleRes = await this.ensurePassageLoaded(missing[0]);
+        if (singleRes && singleRes.ok) mem.bankLoaded = true;
+        return singleRes;
+      }
       const res = await apiPost('getQuestionBank', {});
       if (res && res.ok && res.passages && Object.keys(res.passages).length > 0) {
-        QXF.DATA = res.passages;
+        QXF.DATA = Object.assign({}, QXF.DATA || {}, res.passages);
+        Object.keys(res.passages).forEach((pid) => { mem.loadedPassages[pid] = true; });
         mem.bankLoaded = true;
+        if (QXF.applyStudyEnrich) QXF.applyStudyEnrich();
         return { ok: true, count: Object.keys(res.passages).length };
       }
       return { ok: false, error: (res && res.error) || '無法載入完整題庫，請重試。' };
     },
 
-    // ---- 學生後端登入（附 10 分鐘 10 次頻率限制 + 6 小時 Token + 載入完整題庫） ----
+    async loadFullQuestionBank() {
+      return await this.ensureAllActivePassagesLoaded();
+    },
+
+    // ---- 學生後端登入（改為按需分篇載入，登入速度大幅提升！） ----
     async studentLogin(year, className, classNo, pin) {
       const res = await apiPost('studentLogin', { year, className, classNo, pin });
       if (!res || !res.ok) return res || { ok: false, error: '登入失敗，請稍後再試。' };
@@ -306,9 +362,10 @@
       mem.user = res.user;
       mem.myRecords = Array.isArray(res.myRecords) ? res.myRecords : [];
       mem.blitzTodayCount = Number(res.blitzTodayCount || 0);
-      const bankRes = await this.loadFullQuestionBank();
+      mem.loadedPassages = {};
+      mem.bankLoaded = false;
       this.fetchPublicLeaderboards();
-      return { ok: true, user: mem.user, bankLoaded: bankRes.ok, bankError: bankRes.error || '' };
+      return { ok: true, user: mem.user, bankLoaded: true, lazy: true };
     },
 
     async studentEmailLogin(email, pin) {
@@ -319,32 +376,35 @@
       mem.user = res.user;
       mem.myRecords = Array.isArray(res.myRecords) ? res.myRecords : [];
       mem.blitzTodayCount = Number(res.blitzTodayCount || 0);
-      const bankRes = await this.loadFullQuestionBank();
+      mem.loadedPassages = {};
+      mem.bankLoaded = false;
       this.fetchPublicLeaderboards();
-      return { ok: true, user: mem.user, bankLoaded: bankRes.ok, bankError: bankRes.error || '' };
+      return { ok: true, user: mem.user, bankLoaded: true, lazy: true };
     },
 
-    // ---- 老師後端登入（不暴露老師電郵清單） ----
+    // ---- 老師後端登入（不暴露老師電郵清單，題庫改為按需分篇載入） ----
     async teacherLogin(email) {
       const res = await apiPost('teacherLogin', { email });
       if (!res || !res.ok) return res || { ok: false, error: '老師登入失敗。' };
       mem.token = res.token;
       mem.expiresAt = Number(res.expiresAt || (Date.now() + 21600 * 1000));
       mem.user = res.user;
+      mem.loadedPassages = {};
+      mem.bankLoaded = false;
       await this.refreshAdminData();
-      await this.loadFullQuestionBank();
       return { ok: true, user: mem.user };
     },
 
-    // ---- 超級管理員強制後端密碼登入 ----
+    // ---- 超級管理員強制後端密碼登入（題庫改為按需分篇載入） ----
     async adminLogin(pin) {
       const res = await apiPost('adminLogin', { pin });
       if (!res || !res.ok) return res || { ok: false, error: '超級管理員登入失敗。' };
       mem.token = res.token;
       mem.expiresAt = Number(res.expiresAt || (Date.now() + 21600 * 1000));
       mem.user = res.user;
+      mem.loadedPassages = {};
+      mem.bankLoaded = false;
       await this.refreshAdminData();
-      await this.loadFullQuestionBank();
       return { ok: true, user: mem.user };
     },
 
@@ -1065,6 +1125,102 @@
       const key = typeof userOrKey === 'string' ? userOrKey : this.getUserBucketKey(userOrKey);
       const st = getStore();
       return Boolean(st.prefs && st.prefs.clearedMistakeUsers && st.prefs.clearedMistakeUsers[key]);
+    },
+
+    // ---- 大池抽小量：已做過題目追蹤（優先抽出未做過與曾答錯題目） ----
+    getQuizDrawMode() {
+      const st = getStore();
+      return (st.prefs && st.prefs.quizDrawMode) || 'smart';
+    },
+
+    setQuizDrawMode(mode) {
+      const st = getStore();
+      st.prefs.quizDrawMode = mode === 'all' ? 'all' : 'smart';
+      saveStore(st);
+    },
+
+    getSeenQuestionIds(user) {
+      const key = this.getUserBucketKey(user);
+      const st = getStore();
+      const arr = (st.prefs && st.prefs.seenQuestionsByUser && st.prefs.seenQuestionsByUser[key]) || [];
+      return new Set(Array.isArray(arr) ? arr : []);
+    },
+
+    markQuestionsSeen(user, qIds) {
+      if (!Array.isArray(qIds) || !qIds.length) return;
+      const key = this.getUserBucketKey(user);
+      const st = getStore();
+      st.prefs.seenQuestionsByUser = st.prefs.seenQuestionsByUser || {};
+      const existing = Array.isArray(st.prefs.seenQuestionsByUser[key]) ? st.prefs.seenQuestionsByUser[key] : [];
+      const merged = existing.filter((id) => !qIds.includes(id)).concat(qIds.filter(Boolean));
+      st.prefs.seenQuestionsByUser[key] = merged.slice(-400);
+      saveStore(st);
+    },
+
+    // 依「錯題優先 ➔ 未做過新題優先 ➔ 已做過題目」由大池抽取指定題數
+    selectSmartQuestions(user, rawList, limit) {
+      const list = Array.isArray(rawList) ? rawList.slice() : [];
+      if (!list.length) return [];
+      const cap = limit && limit > 0 ? Math.min(limit, list.length) : list.length;
+
+      const shuffle = (arr) => {
+        const c = arr.slice();
+        for (let i = c.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const t = c[i]; c[i] = c[j]; c[j] = t;
+        }
+        return c;
+      };
+
+      const mistakeIds = new Set(this.getMistakes(user).map((m) => m.qId));
+      const seenIds = this.getSeenQuestionIds(user);
+
+      const tierMistake = [];
+      const tierUnseen = [];
+      const tierSeen = [];
+
+      list.forEach((q) => {
+        const id = q && q.id;
+        if (id && mistakeIds.has(id)) tierMistake.push(q);
+        else if (!id || !seenIds.has(id)) tierUnseen.push(q);
+        else tierSeen.push(q);
+      });
+
+      const picked = []
+        .concat(shuffle(tierMistake))
+        .concat(shuffle(tierUnseen))
+        .concat(shuffle(tierSeen))
+        .slice(0, cap);
+
+      return shuffle(picked);
+    },
+
+    // ---- 互動翻卡（字詞／內容）：個人「已熟記」標記 ----
+    getMasteredCards(user, passageId) {
+      const key = `${this.getUserBucketKey(user)}::${passageId || ''}`;
+      const st = getStore();
+      const arr = (st.prefs && st.prefs.masteredCardsByUser && st.prefs.masteredCardsByUser[key]) || [];
+      return new Set(Array.isArray(arr) ? arr : []);
+    },
+
+    toggleMasteredCard(user, passageId, cardId) {
+      if (!passageId || !cardId) return false;
+      const key = `${this.getUserBucketKey(user)}::${passageId}`;
+      const st = getStore();
+      st.prefs.masteredCardsByUser = st.prefs.masteredCardsByUser || {};
+      const arr = Array.isArray(st.prefs.masteredCardsByUser[key]) ? st.prefs.masteredCardsByUser[key] : [];
+      const idx = arr.indexOf(cardId);
+      let isMastered;
+      if (idx >= 0) {
+        arr.splice(idx, 1);
+        isMastered = false;
+      } else {
+        arr.push(cardId);
+        isMastered = true;
+      }
+      st.prefs.masteredCardsByUser[key] = arr;
+      saveStore(st);
+      return isMastered;
     },
 
     getRankInfo(xp) {
