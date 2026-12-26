@@ -2363,4 +2363,113 @@ button, input, select, textarea { font-family: inherit; }
   font-size: 0.87rem;
   color: #334155;
   line-height: 1.6;
+  animation: fadeSlide 0.16s ease;
+}
+
+/* v19：教師題庫課堂提問逐題揭曉按鍵（藍字 H 提示 ／ 紅字 A 答案） */
+.bank-qa-legend {
+  font-size: 0.82rem;
+  color: var(--indigo-900);
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px dashed #93c5fd;
+  border-radius: 10px;
+  padding: 7px 11px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.legend-chip-h,
+.legend-chip-a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.legend-chip-h {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1.5px solid #3b82f6;
+}
+
+.legend-chip-a {
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1.5px solid #ef4444;
+}
+
+.bank-reveal-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bank-btn-h,
+.bank-btn-a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 900;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  line-height: 1;
+}
+
+.bank-btn-h {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1.5px solid #3b82f6;
+}
+
+.bank-btn-h:hover {
+  background: #dbeafe;
+  transform: translateY(-1px);
+}
+
+.bank-btn-h.is-open {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: #1d4ed8;
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.28);
+}
+
+.bank-btn-a {
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1.5px solid #ef4444;
+}
+
+.bank-btn-a:hover {
+  background: #fee2e2;
+  transform: translateY(-1px);
+}
+
+.bank-btn-a.is-open {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.3);
+}
+
+.bank-hint-box {
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  border-left: 4px solid #2563eb;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 0.87rem;
+  color: #1e3a8a;
+  line-height: 1.6;
+  animation: fadeSlide 0.16s ease;
 }
