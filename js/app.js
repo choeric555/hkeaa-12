@@ -436,24 +436,17 @@
   // =========================================================================
   function renderHome(root) {
     const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active);
-    const homeIconFor = (pid) => (pid === 'yueyang' ? '🏯' : pid === 'lunyu' ? '📜' : pid === 'quanxue' ? '📘' : pid === 'xiaoyao' ? '🕊️' : pid === 'lianpo' ? '🛡️' : pid === 'chushi' ? '⚔️' : pid === 'shishuo' ? '🎓' : pid === 'xishan' ? '⛰️' : pid === 'liuguo' ? '🏛️' : pid === 'tangshi' ? '🏔️' : pid === 'cisan' ? '🌊' : pid === 'yuwo' ? '🐟' : '📖');
+    const APP_VERSION = 'ver 32';
     root.innerHTML = `
       <div class="home-wrap">
         <section class="home-hero">
-          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=31" alt="魁" class="crest-kui-img" /></div>
-          <div class="home-kicker">⚔️ HKDSE 中國語文科卷一甲部 ・ 龍門金榜奪星殿（已開放 ${activePassages.length}／12 篇）</div>
+          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=32" alt="魁" class="crest-kui-img" /></div>
+          <div class="home-kicker">⚔️ HKDSE 中國語文科卷一甲部 ・ 龍門金榜奪星殿</div>
           <h1 class="home-title">強心法 <span class="accent">之</span> 強攻十二篇</h1>
-          <p class="home-creator">創建者：Y K Cho</p>
-
-          <div class="home-pill-row">
-            ${activePassages.map((p) => `<span class="home-pill">${homeIconFor(p.id)} ${escapeHtml(p.title)}</span>`).join('')}
-            <span class="home-pill">✍️ 原文背誦／默寫特訓</span>
-            <span class="home-pill">⚡ 60 秒極速強攻賽</span>
-            <span class="home-pill">🏅 ${(QXF.Honors ? QXF.Honors.BADGES : QXF.CONFIG.BADGES).length} 枚專屬徽章</span>
-          </div>
+          <p class="home-creator">創建者：Y K Cho <span style="opacity:0.78;font-weight:600;margin-left:6px;">・ ${APP_VERSION}</span></p>
 
           <div class="home-intro">
-            <p>🎯 <strong>設計宗旨：</strong>專為香港高中同學打造的跨平台遊戲化溫習殿堂！模擬 2018–2026 年考評局擬題模式，結合<strong>詞解、句譯、三項判斷、填表、短長答拆題提示、原文背誦默寫（單字拼句・逐格默）</strong>及<strong>60 秒極速強攻賽</strong>。</p>
+            <p>🎯 <strong>設計宗旨：</strong>專為香港高中同學打造的十二篇全齊跨平台溫習殿堂！內設<strong>「六合一精讀溫習工具箱」</strong>（文白對照、文章結構圖、互動字詞及內容翻卡、短長答三層溫習指引），並緊貼 2018–2026 年 HKDSE 考評局擬題模式，結合<strong>詞解、句譯、三項判斷、填表、短長答實戰、原文背誦默寫（單字拼句・逐格默）、自訂限時模擬卷</strong>及<strong>60 秒極速強攻賽</strong>，溫習與操練一應俱全。</p>
             <p>👑 <strong>使用方法：</strong>先點擊下方「學生登入」或「訪客試玩」進入殿堂；每完成挑戰即可累積功名積分、衝擊<strong>去識別化龍門金榜</strong>、解鎖 6 款師批認證<strong>個人榮譽狀</strong>及 ${(QXF.Honors ? QXF.Honors.BADGES : QXF.CONFIG.BADGES).length} 枚<strong>專屬個人榮譽徽章</strong>！</p>
           </div>
 
@@ -6486,7 +6479,7 @@
     document.getElementById('modalBackdrop').onclick = (e) => { if (e.target.id === 'modalBackdrop') closeModal(); };
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=31').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=32').then((reg) => {
         try { reg.update(); } catch (e) {}
       }).catch(() => {});
     }
