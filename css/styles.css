@@ -2059,3 +2059,308 @@ button, input, select, textarea { font-family: inherit; }
   opacity: 1;
   border-color: var(--indigo);
 }
+
+/* =========================================================================
+   v18：修復老師金榜橫向卡片排版、三甲順序（狀元→榜眼→探花）、六合一精讀與教師題庫總覽
+   ========================================================================= */
+.teacher-rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.teacher-rank-row {
+  background: #ffffff;
+  border: 1.5px solid var(--border-soft);
+  border-radius: 14px;
+  padding: 12px 15px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.trank-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.trank-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.trank-medal {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: var(--indigo-700);
+  flex-shrink: 0;
+}
+
+.trank-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.trank-fullname {
+  font-size: 1.04rem;
+  font-weight: 900;
+  color: var(--indigo-950);
+  white-space: nowrap;
+}
+
+.trank-score {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.trank-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-soft);
+}
+
+.trank-stats {
+  font-size: 0.83rem;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+/* 智慧抽題切換列 */
+.draw-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  background: #f8faff;
+  border: 1.5px solid #c7d2fe;
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+
+/* 升級互動翻卡（字詞翻卡 ＋ 內容精讀翻卡） */
+.flashcard.mastered-card {
+  border-color: #6ee7b7;
+  background: linear-gradient(145deg, #ffffff, #ecfdf5);
+}
+
+.flashcard.flipped.mastered-card {
+  background: linear-gradient(145deg, #fffbeb, #ecfdf5);
+  border-color: #10b981;
+}
+
+.fc-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.35);
+}
+
+.fc-footer .fc-hint {
+  margin-top: 0;
+}
+
+.btn-fc-master {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: var(--indigo-900);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+
+.btn-fc-master:hover {
+  border-color: var(--jade);
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.btn-fc-master.is-mastered {
+  border-color: #34d399;
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.content-fc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .content-fc-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.content-flashcard {
+  min-height: 168px;
+}
+
+.cfc-front {
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--indigo-950);
+  line-height: 1.55;
+  margin-top: 4px;
+}
+
+.cfc-back {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.88);
+  border-left: 4px solid var(--gold);
+  font-size: 0.89rem;
+  color: #1e293b;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+
+/* 短長答三層漸進溫習（不評分） */
+.qa-study-card {
+  background: #ffffff;
+  border: 1.5px solid var(--border-soft);
+  border-left: 5px solid var(--indigo);
+  border-radius: 15px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.qa-study-q {
+  font-size: 1.03rem;
+  font-weight: 800;
+  color: var(--indigo-950);
+  line-height: 1.6;
+  margin: 6px 0 12px;
+  white-space: pre-line;
+}
+
+.qa-tier-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.qa-tier-box {
+  border-radius: 11px;
+  padding: 11px 14px;
+  font-size: 0.9rem;
+  line-height: 1.65;
+  animation: fadeSlide 0.16s ease;
+}
+
+.qa-tier-box.step {
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #1e1b4b;
+}
+
+.qa-tier-box.hint {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #064e3b;
+}
+
+.qa-tier-box.bullets {
+  background: #fffbeb;
+  border: 1.5px solid #fcd34d;
+  color: #451a03;
+}
+
+.qa-bullet-list {
+  margin: 6px 0 0 18px;
+  padding: 0;
+}
+
+.qa-bullet-list li {
+  margin-bottom: 4px;
+}
+
+/* 教師題庫總覽與備課檢視 */
+.bank-section {
+  background: #f8fafc;
+  border: 1px solid var(--border-soft);
+  border-radius: 15px;
+  padding: 14px 16px;
+}
+
+.bank-q-card {
+  background: #ffffff;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.bank-q-prompt {
+  font-weight: 700;
+  color: var(--indigo-950);
+  white-space: pre-line;
+  margin-bottom: 8px;
+  line-height: 1.6;
+}
+
+.bank-opt-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .bank-opt-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bank-opt-item {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid var(--border-soft);
+  font-size: 0.88rem;
+}
+
+.bank-opt-item.is-ans {
+  background: #ecfdf5;
+  border-color: #34d399;
+  color: #065f46;
+  font-weight: 800;
+}
+
+.bank-answer-box {
+  background: #fefce8;
+  border: 1px solid #fde68a;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.87rem;
+  color: #334155;
+  line-height: 1.6;
+}
