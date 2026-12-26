@@ -266,36 +266,26 @@
   // ---- 模組內部狀態 ----
   const rState = {
     passageId: null,
-    mode: 'tiles', // voice | tiles | write
+    mode: 'tiles', // tiles | write
     scope: 'all',  // all | random5 | single
     items: [],
     idx: 0,
     startedAt: 0,
     results: [],
-    // Mode 2 (Tiles)
+    // Mode 1 (Tiles)
     slots: [],
     pool: [],
     activeSlot: 0,
     hintsUsed: 0,
-    // Mode 3 (Write)
+    // Mode 2 (Write)
     writeText: '',
-    // Mode 1 (Voice)
-    voiceLang: 'zh-HK',
-    listening: false,
-    transcript: '',
-    interimTranscript: '',
-    recognition: null,
     // Current question graded result
     graded: null,
     dragPayload: null
   };
 
   function stopVoice() {
-    if (rState.recognition) {
-      try { rState.recognition.onend = null; rState.recognition.stop(); } catch (e) {}
-      rState.recognition = null;
-    }
-    rState.listening = false;
+    // 獨立語音分頁已移除（稿紙逐字默寫已原生支援語音、拼音、倉頡、速成及手寫輸入），保留此安全介面供外部呼叫
   }
 
   function initQuestionState() {
@@ -309,8 +299,6 @@
     rState.activeSlot = 0;
     rState.hintsUsed = 0;
     rState.writeText = '';
-    rState.transcript = '';
-    rState.interimTranscript = '';
     rState.graded = null;
   }
 
@@ -329,6 +317,7 @@
   function renderHub(root, passageId, helpers) {
     stopVoice();
     rState.passageId = passageId;
+    if (rState.mode !== 'tiles' && rState.mode !== 'write') rState.mode = 'tiles';
     const passage = QXF.DATA[passageId];
     if (!passage) { helpers.navigate('passage-select', false); return; }
     const allRecs = Array.isArray(passage.recitations) ? passage.recitations : [];
@@ -338,10 +327,10 @@
       <div class="card mb-3" style="border-top:5px solid #b91c1c;">
         <div class="flex-between">
           <div>
-            <span class="badge badge-gold">🎙️ 原文背誦／默寫特訓工具</span>
+            <span class="badge badge-gold">✍️ 原文背誦／默寫特訓工具</span>
             <h2 class="text-serif" style="margin:6px 0 4px;color:var(--indigo-900);font-size:1.5rem;">${escapeHtml(passage.title)} — 語意引錄背默殿堂</h2>
             <p class="text-muted" style="margin:0;">
-              根據語意提示還原指定原文（全篇收錄 <strong>${allRecs.length} 題</strong>${isGuest ? '；訪客模式開放 2 題試玩，登入學生帳號即解鎖完整題庫' : ''}），三種漸進作答模式助你輕鬆掌握 DSE 卷一甲部零錯字默寫！
+              根據語意提示還原指定原文（全篇收錄 <strong>${allRecs.length} 題</strong>${isGuest ? '；訪客模式開放 2 題試玩，登入學生帳號即解鎖完整題庫' : ''}），兩種漸進作答模式助你輕鬆掌握 DSE 卷一甲部零錯字默寫！
             </p>
           </div>
           <button type="button" class="btn btn-outline btn-sm" id="btnReciteBackHub">← 返回本篇模式</button>
@@ -355,26 +344,19 @@
       ` : `
         <div class="card mb-3">
           <h3 class="text-serif mb-2" style="margin-top:0;color:var(--indigo-900);">第一步：揀選作答模式</h3>
-          <div class="grid-3">
-            <button type="button" class="recite-mode-card ${rState.mode === 'voice' ? 'selected' : ''}" data-rmode="voice">
-              <div class="recite-mode-icon">🎙️</div>
-              <div class="recite-mode-title">模式一：語音背誦</div>
-              <div class="recite-mode-desc">支援粵語／普通話實時口頭背誦，內建文言同音字寬容比對（≥ 85% 即過關），適合隨時練口熟！</div>
-              <span class="badge badge-indigo mt-1">口頭背誦・同音寬容</span>
-            </button>
-
+          <div class="grid-2">
             <button type="button" class="recite-mode-card ${rState.mode === 'tiles' ? 'selected' : ''}" data-rmode="tiles">
               <div class="recite-mode-icon">🧩</div>
-              <div class="recite-mode-title">模式二：單字拼句</div>
+              <div class="recite-mode-title">模式一：單字拼句</div>
               <div class="recite-mode-desc">顯示默書方格與標點，並提供該句全部單字；點選或拖曳單字填回對應方格，輕鬆記熟字序！</div>
               <span class="badge badge-gold mt-1">⭐ 手機首推・遊戲拼字</span>
             </button>
 
             <button type="button" class="recite-mode-card ${rState.mode === 'write' ? 'selected' : ''}" data-rmode="write">
               <div class="recite-mode-icon">✍️</div>
-              <div class="recite-mode-title">模式三：稿紙逐字默寫</div>
-              <div class="recite-mode-desc">提供默書方格與標點，逐字打字或手寫輸入，提交後按 DSE 扣分制逐格紅綠批改並標示正字！</div>
-              <span class="badge badge-jade mt-1">🏆 最高積分・DSE 實戰</span>
+              <div class="recite-mode-title">模式二：稿紙逐字默寫</div>
+              <div class="recite-mode-desc">提供默書方格與標點，支援語音輸入、拼音、倉頡、速成或手寫輸入，提交後按 DSE 扣分制逐格紅綠批改並標示正字！</div>
+              <span class="badge badge-jade mt-1">🏆 最高積分・支援語音／手寫／鍵盤</span>
             </button>
           </div>
         </div>
@@ -498,12 +480,10 @@
             `;
           }
 
-          // mode === 'voice' (pre-grading)
-          const spokenChars = extractCjkChars(rState.transcript + rState.interimTranscript);
-          const ch = spokenChars[idx] || '';
+          // fallback write display
           return `
-            <div class="dict-cell char ${ch ? 'filled' : ''}">
-              <span class="dict-char">${escapeHtml(ch)}</span>
+            <div class="dict-cell char">
+              <span class="dict-char"></span>
             </div>
           `;
         }).join('')}
@@ -516,12 +496,12 @@
     const passage = QXF.DATA[rState.passageId];
     const item = rState.items[rState.idx];
     if (!passage || !item) { helpers.navigate('passage-hub', false); return; }
+    if (rState.mode !== 'tiles' && rState.mode !== 'write') rState.mode = 'tiles';
 
     const tok = rState.currentTokens || tokenizeAnswer(item.answer);
     const totalChars = tok.targetChars.length;
-    const modeTitle = rState.mode === 'voice' ? '🎙️ 語音背誦' : rState.mode === 'tiles' ? '🧩 單字拼句' : '✍️ 稿紙逐字默寫';
+    const modeTitle = rState.mode === 'tiles' ? '🧩 單字拼句' : '✍️ 稿紙逐字默寫';
     const progressPct = Math.round(((rState.idx + (rState.graded ? 1 : 0)) / rState.items.length) * 100);
-    const SpeechRec = global.SpeechRecognition || global.webkitSpeechRecognition;
 
     let interactionHtml = '';
     if (!rState.graded) {
@@ -554,18 +534,18 @@
             <button type="button" class="btn btn-gold" id="btnReciteSubmit">✅ 提交批改</button>
           </div>
         `;
-      } else if (rState.mode === 'write') {
+      } else {
         const typedCount = extractCjkChars(rState.writeText).length;
         interactionHtml = `
           <div class="mt-3">
             <label class="form-label" for="reciteWriteInput">
-              ✍️ 請輸入對應原文（共 <strong>${totalChars}</strong> 字，已輸入 <strong id="reciteTypedCount">${typedCount}</strong> 字；標點已預設，只需輸入中文字，支援速成／倉頡／手寫／語音鍵盤）
+              ✍️ 請輸入對應原文（共 <strong>${totalChars}</strong> 字，已輸入 <strong id="reciteTypedCount">${typedCount}</strong> 字；標點已預設，只需輸入中文字，支援語音、拼音、倉頡、速成及手寫輸入）
             </label>
             <textarea
               id="reciteWriteInput"
               class="textarea recite-write-box"
               rows="3"
-              placeholder="在此逐字輸入原文，上方默書方格會即時同步顯示……"
+              placeholder="在此逐字輸入原文（支援語音輸入、拼音、倉頡、速成及手寫），上方默書方格會即時同步顯示……"
             >${escapeHtml(rState.writeText)}</textarea>
           </div>
           <div class="mt-2 flex-between">
@@ -575,44 +555,6 @@
               <button type="button" class="btn btn-outline btn-sm" id="btnReciteSwitchMode">切換模式</button>
             </div>
             <button type="button" class="btn btn-gold" id="btnReciteSubmit">✅ 提交批改</button>
-          </div>
-        `;
-      } else {
-        // Voice mode
-        interactionHtml = `
-          <div class="voice-panel mt-3">
-            <div class="flex-between mb-2">
-              <div class="flex-gap">
-                <span style="font-weight:800;color:var(--indigo-900);">🎙️ 語音語言：</span>
-                <button type="button" class="btn btn-sm ${rState.voiceLang === 'zh-HK' ? 'btn-primary' : 'btn-outline'}" id="btnLangHk">廣東話 (香港)</button>
-                <button type="button" class="btn btn-sm ${rState.voiceLang === 'zh-TW' ? 'btn-primary' : 'btn-outline'}" id="btnLangMando">普通話</button>
-              </div>
-              <span class="badge badge-indigo">內建文言同音字寬容・≥ 85% 過關</span>
-            </div>
-
-            ${!SpeechRec ? `
-              <div class="hint-panel mb-2">
-                ⚠️ 此瀏覽器暫未開放即時語音辨識（Web Speech API）。您可直接按下方按鈕切換至 <strong>「模式三：稿紙逐字默寫」</strong>，再點手機鍵盤上的咪高峰圖示語音輸入，同樣輕鬆背誦！
-              </div>
-            ` : `
-              <div class="voice-controls">
-                <button type="button" class="btn ${rState.listening ? 'btn-crimson' : 'btn-gold'}" id="btnVoiceToggle" style="min-width:190px;">
-                  ${rState.listening ? '⏹️ 停止收音' : '🎙️ 開始語音背誦'}
-                </button>
-                <button type="button" class="btn btn-outline btn-sm" id="btnVoiceClear">🔄 重錄</button>
-                ${rState.listening ? `<span class="voice-live-dot">● 正在聆聽你的背誦……</span>` : ''}
-              </div>
-            `}
-
-            <div class="voice-transcript-box mt-2">
-              <div class="text-muted" style="font-size:0.8rem;margin-bottom:4px;">辨識到的背誦文字（如遇同音誤差亦可手動微調）：</div>
-              <textarea id="voiceTranscriptInput" class="textarea" rows="2" placeholder="按「開始語音背誦」後開口朗讀原文，辨識文字會即時出現在這裏……">${escapeHtml(rState.transcript + rState.interimTranscript)}</textarea>
-            </div>
-          </div>
-
-          <div class="mt-3 flex-between">
-            <button type="button" class="btn btn-outline btn-sm" id="btnReciteSwitchMode">切換背默模式</button>
-            <button type="button" class="btn btn-gold" id="btnReciteSubmit">✅ 停止並批改背誦</button>
           </div>
         `;
       }
@@ -682,10 +624,8 @@
     if (!rState.graded) {
       if (rState.mode === 'tiles') {
         bindTileEvents(root, helpers);
-      } else if (rState.mode === 'write') {
-        bindWriteEvents(root, helpers);
       } else {
-        bindVoiceEvents(root, helpers);
+        bindWriteEvents(root, helpers);
       }
       const subBtn = document.getElementById('btnReciteSubmit');
       if (subBtn) subBtn.onclick = () => gradeCurrentQuestion(root, helpers);
@@ -974,15 +914,10 @@
         return { target: tCh, got, status: mt || 'wrong' };
       });
       studentAnswerText = rState.slots.map((s) => (s ? s.char : '＿')).join('');
-    } else if (rState.mode === 'write') {
+    } else {
       const inputChars = extractCjkChars(rState.writeText);
       perChar = alignCharsLCS(targetChars, inputChars, (t, g) => isAltCharMatch(t, g, item.altChars));
       studentAnswerText = inputChars.join('') || '（未作答）';
-    } else {
-      const rawSpoken = (rState.transcript + rState.interimTranscript).trim();
-      const spokenChars = extractCjkChars(rawSpoken);
-      perChar = alignCharsLCS(targetChars, spokenChars, (t, g) => isHomophoneMatch(t, g, item.altChars));
-      studentAnswerText = spokenChars.join('') || '（未收音）';
     }
 
     const exactCount = perChar.filter((x) => x.status === 'exact').length;
@@ -994,16 +929,14 @@
     const pct = Math.max(0, rawPct - hintPenalty);
     const maxScore = 10;
     const score = Math.round((pct / 100) * maxScore);
-    const passLine = rState.mode === 'voice' ? 85 : 80;
+    const passLine = 80;
     const passed = pct >= passLine;
 
     let comment = '';
     if (pct === 100) {
       comment = '🌟 完美無瑕！一字不錯，字序精準，完全達到 HKDSE 卷一甲部滿分默寫水準！';
     } else if (passed) {
-      comment = rState.mode === 'voice'
-        ? '👏 背誦流暢到位！留意上方黃格同音字或紅格正字的寫法，之後不妨挑戰模式三「逐字默寫」鞏固字形！'
-        : '👏 掌握得非常好！請特別記住上方紅格標示的正字，下次必定拿滿分！';
+      comment = '👏 掌握得非常好！請特別記住上方紅格標示的正字，下次必定拿滿分！';
     } else {
       comment = '💡 尚有少量漏字或錯字，建議先對照下方標準原文朗讀兩遍，再按「🔄 重練此題」立即擊破！';
     }
@@ -1043,14 +976,12 @@
     const accuracy = Math.round((totalScore / maxTotalScore) * 100);
     const durationSec = Math.max(1, Math.floor((Date.now() - rState.startedAt) / 1000));
 
-    // 分級計分：模式三（逐字默寫）1.2×，模式二（單字拼句）1.0×，模式一（語音背誦）0.7×（防刷分同時鼓勵開口背）
-    const mult = rState.mode === 'write' ? 1.2 : rState.mode === 'tiles' ? 1.0 : 0.7;
-    const modeId = 'recite-' + rState.mode;
-    const modeTitle = rState.mode === 'voice'
-      ? '原文背誦（語音模式）'
-      : rState.mode === 'tiles'
-        ? '原文默寫（單字拼句）'
-        : '原文默寫（稿紙逐字）';
+    // 分級計分：模式二（稿紙逐字默寫）1.2×，模式一（單字拼句）1.0×
+    const mult = rState.mode === 'write' ? 1.2 : 1.0;
+    const modeId = 'recite-' + (rState.mode === 'write' ? 'write' : 'tiles');
+    const modeTitle = rState.mode === 'tiles'
+      ? '原文默寫（單字拼句）'
+      : '原文默寫（稿紙逐字）';
     let pointsEarned = Math.round((totalScore * 3 + (accuracy >= 85 ? 35 : accuracy >= 70 ? 20 : 10)) * mult);
 
     const user = helpers.getUser() || { role: 'guest', id: 'guest-local', fullName: '訪客' };

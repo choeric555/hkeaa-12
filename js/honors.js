@@ -102,6 +102,8 @@
       shishuo: '《師說》',
       xishan: '《始得西山宴遊記》',
       liuguo: '《六國論》',
+      tangshi: '《唐詩三首》',
+      cisan: '《詞三首》',
       yuwo: '《魚我所欲也》',
       cross: '跨篇 DSE 綜合大考'
     };
@@ -400,7 +402,7 @@
     const recs = Array.isArray(studentRecords) ? studentRecords : [];
     const options = opts || {};
     const xp = recs.reduce((acc, r) => acc + Number(r.pointsEarned || r.score * 10 || 0), 0);
-    const bestByPassage = { yueyang: 0, lunyu: 0, quanxue: 0, xiaoyao: 0, lianpo: 0, chushi: 0, shishuo: 0, xishan: 0, liuguo: 0, yuwo: 0 };
+    const bestByPassage = { yueyang: 0, lunyu: 0, quanxue: 0, xiaoyao: 0, lianpo: 0, chushi: 0, shishuo: 0, xishan: 0, liuguo: 0, tangshi: 0, cisan: 0, yuwo: 0 };
     let bestPct = 0;
     let bestCombo = 0;
     let bestBlitzScore = 0;

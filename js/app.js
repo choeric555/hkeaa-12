@@ -301,7 +301,7 @@
           });
         });
       } else {
-        const icon = p.id === 'yueyang' ? '🏯' : p.id === 'quanxue' ? '📘' : p.id === 'xiaoyao' ? '🕊️' : p.id === 'lianpo' ? '🛡️' : p.id === 'chushi' ? '⚔️' : p.id === 'shishuo' ? '🎓' : p.id === 'xishan' ? '⛰️' : p.id === 'liuguo' ? '🏛️' : p.id === 'yuwo' ? '🐟' : '📖';
+        const icon = p.id === 'yueyang' ? '🏯' : p.id === 'quanxue' ? '📘' : p.id === 'xiaoyao' ? '🕊️' : p.id === 'lianpo' ? '🛡️' : p.id === 'chushi' ? '⚔️' : p.id === 'shishuo' ? '🎓' : p.id === 'xishan' ? '⛰️' : p.id === 'liuguo' ? '🏛️' : p.id === 'tangshi' ? '🏔️' : p.id === 'cisan' ? '🌊' : p.id === 'yuwo' ? '🐟' : '📖';
         units.push({
           unitId: p.id,
           passageId: p.id,
@@ -350,7 +350,7 @@
     if (passageId === 'cisan') {
       const hits = [];
       if (/念奴嬌|赤壁懷古|蘇軾|大江東去|周瑜|公瑾|一尊還酹江月/.test(subText)) hits.push('niannujiao');
-      if (/聲聲慢|李清照|尋尋覓覓|乍暖還寒|梧桐更兼細雨/.test(subText)) hits.push('shengshengman');
+      if (/聲聲慢|李清照|尋尋覓覓|乍暖還寒|乍煖還寒|梧桐更兼細雨/.test(subText)) hits.push('shengshengman');
       if (/青玉案|元夕|辛棄疾|東風夜放花千樹|眾裏尋他千百度|燈火闌珊/.test(subText)) hits.push('qingyuan');
       return hits;
     }
@@ -436,24 +436,24 @@
   // =========================================================================
   function renderHome(root) {
     const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active);
-    const homeIconFor = (pid) => (pid === 'yueyang' ? '🏯' : pid === 'lunyu' ? '📜' : pid === 'quanxue' ? '📘' : pid === 'xiaoyao' ? '🕊️' : pid === 'lianpo' ? '🛡️' : pid === 'chushi' ? '⚔️' : pid === 'shishuo' ? '🎓' : pid === 'xishan' ? '⛰️' : pid === 'liuguo' ? '🏛️' : pid === 'yuwo' ? '🐟' : '📖');
+    const homeIconFor = (pid) => (pid === 'yueyang' ? '🏯' : pid === 'lunyu' ? '📜' : pid === 'quanxue' ? '📘' : pid === 'xiaoyao' ? '🕊️' : pid === 'lianpo' ? '🛡️' : pid === 'chushi' ? '⚔️' : pid === 'shishuo' ? '🎓' : pid === 'xishan' ? '⛰️' : pid === 'liuguo' ? '🏛️' : pid === 'tangshi' ? '🏔️' : pid === 'cisan' ? '🌊' : pid === 'yuwo' ? '🐟' : '📖');
     root.innerHTML = `
       <div class="home-wrap">
         <section class="home-hero">
-          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=29" alt="魁" class="crest-kui-img" /></div>
+          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=30" alt="魁" class="crest-kui-img" /></div>
           <div class="home-kicker">⚔️ HKDSE 中國語文科卷一甲部 ・ 龍門金榜奪星殿（已開放 ${activePassages.length}／12 篇）</div>
           <h1 class="home-title">強心法 <span class="accent">之</span> 強攻十二篇</h1>
           <p class="home-creator">創建者：Y K Cho</p>
 
           <div class="home-pill-row">
             ${activePassages.map((p) => `<span class="home-pill">${homeIconFor(p.id)} ${escapeHtml(p.title)}</span>`).join('')}
-            <span class="home-pill">🎙️ 原文背誦／默寫特訓</span>
+            <span class="home-pill">✍️ 原文背誦／默寫特訓</span>
             <span class="home-pill">⚡ 60 秒極速強攻賽</span>
             <span class="home-pill">🏅 ${(QXF.Honors ? QXF.Honors.BADGES : QXF.CONFIG.BADGES).length} 枚專屬徽章</span>
           </div>
 
           <div class="home-intro">
-            <p>🎯 <strong>設計宗旨：</strong>專為香港高中同學打造的跨平台遊戲化溫習殿堂！模擬 2018–2026 年考評局擬題模式，結合<strong>詞解、句譯、三項判斷、填表、短長答拆題提示、原文背誦默寫（語音・單字拼句・逐格默）</strong>及<strong>60 秒極速強攻賽</strong>。</p>
+            <p>🎯 <strong>設計宗旨：</strong>專為香港高中同學打造的跨平台遊戲化溫習殿堂！模擬 2018–2026 年考評局擬題模式，結合<strong>詞解、句譯、三項判斷、填表、短長答拆題提示、原文背誦默寫（單字拼句・逐格默）</strong>及<strong>60 秒極速強攻賽</strong>。</p>
             <p>👑 <strong>使用方法：</strong>先點擊下方「學生登入」或「訪客試玩」進入殿堂；每完成挑戰即可累積功名積分、衝擊<strong>去識別化龍門金榜</strong>、解鎖 6 款師批認證<strong>個人榮譽狀</strong>及 ${(QXF.Honors ? QXF.Honors.BADGES : QXF.CONFIG.BADGES).length} 枚<strong>專屬個人榮譽徽章</strong>！</p>
           </div>
 
@@ -1169,8 +1169,8 @@
           ${passages.slice().sort((a, b) => Number(Boolean(b.active)) - Number(Boolean(a.active)) || a.order - b.order).map((p) => {
             const qCount = p.active ? getPassageQuestionCount(p.id) : 0;
             const best = p.active ? bestAccFor(p.id) : null;
-            const icon = p.id === 'yueyang' ? '🏯' : p.id === 'lunyu' ? '📜' : p.id === 'quanxue' ? '📘' : p.id === 'xiaoyao' ? '🕊️' : p.id === 'lianpo' ? '🛡️' : p.id === 'chushi' ? '⚔️' : p.id === 'shishuo' ? '🎓' : p.id === 'xishan' ? '⛰️' : p.id === 'liuguo' ? '🏛️' : p.id === 'yuwo' ? '🐟' : '🔒';
-            const topColor = p.id === 'yueyang' ? '#4338ca' : p.id === 'lunyu' ? '#059669' : p.id === 'quanxue' ? '#d97706' : p.id === 'xiaoyao' ? '#0284c7' : p.id === 'lianpo' ? '#b91c1c' : p.id === 'chushi' ? '#b45309' : p.id === 'shishuo' ? '#7c3aed' : p.id === 'xishan' ? '#0f766e' : p.id === 'liuguo' ? '#991b1b' : p.id === 'yuwo' ? '#0d9488' : '#94a3b8';
+            const icon = p.id === 'yueyang' ? '🏯' : p.id === 'lunyu' ? '📜' : p.id === 'quanxue' ? '📘' : p.id === 'xiaoyao' ? '🕊️' : p.id === 'lianpo' ? '🛡️' : p.id === 'chushi' ? '⚔️' : p.id === 'shishuo' ? '🎓' : p.id === 'xishan' ? '⛰️' : p.id === 'liuguo' ? '🏛️' : p.id === 'tangshi' ? '🏔️' : p.id === 'cisan' ? '🌊' : p.id === 'yuwo' ? '🐟' : '🔒';
+            const topColor = p.id === 'yueyang' ? '#4338ca' : p.id === 'lunyu' ? '#059669' : p.id === 'quanxue' ? '#d97706' : p.id === 'xiaoyao' ? '#0284c7' : p.id === 'lianpo' ? '#b91c1c' : p.id === 'chushi' ? '#b45309' : p.id === 'shishuo' ? '#7c3aed' : p.id === 'xishan' ? '#0f766e' : p.id === 'liuguo' ? '#991b1b' : p.id === 'tangshi' ? '#15803d' : p.id === 'cisan' ? '#be185d' : p.id === 'yuwo' ? '#0d9488' : '#94a3b8';
             return `
               <article class="passage-card ${p.active ? 'active' : 'locked'}" style="${p.active ? `border-top-color:${topColor};` : ''}">
                 <div>
@@ -1192,7 +1192,7 @@
                     </div>
                     <div class="grid-3" style="gap:6px;">
                       <button type="button" class="btn btn-outline btn-sm open-study-btn" data-id="${escapeHtml(p.id)}" style="padding:7px 6px;font-size:0.82rem;">📖 精讀</button>
-                      <button type="button" class="btn btn-gold btn-sm open-recite-btn" data-id="${escapeHtml(p.id)}" style="padding:7px 6px;font-size:0.82rem;">🎙️ 背默</button>
+                      <button type="button" class="btn btn-gold btn-sm open-recite-btn" data-id="${escapeHtml(p.id)}" style="padding:7px 6px;font-size:0.82rem;">✍️ 背默</button>
                       <button type="button" class="btn btn-primary btn-sm open-passage-btn" data-id="${escapeHtml(p.id)}" style="padding:7px 6px;font-size:0.82rem;">🎮 闖關</button>
                     </div>
                   ` : `<button type="button" class="btn btn-outline btn-sm" style="width:100%;" disabled>建構中</button>`}
@@ -1814,6 +1814,8 @@
         <button type="button" class="btn btn-sm ${state.lbScope === 'shishuo' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="shishuo">🎓 師說</button>
         <button type="button" class="btn btn-sm ${state.lbScope === 'xishan' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="xishan">⛰️ 始得西山</button>
         <button type="button" class="btn btn-sm ${state.lbScope === 'liuguo' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="liuguo">🏛️ 六國論</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'tangshi' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="tangshi">🏔️ 唐詩三首</button>
+        <button type="button" class="btn btn-sm ${state.lbScope === 'cisan' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="cisan">🌊 詞三首</button>
         <button type="button" class="btn btn-sm ${state.lbScope === 'yuwo' ? 'btn-gold' : 'btn-outline'} lb-scope-btn" data-scope="yuwo">🐟 魚我所欲也</button>
       </div>
     `;
@@ -2024,7 +2026,7 @@
           </div>
           <div class="flex-gap">
             <button type="button" class="btn btn-gold" id="btnOpenStudyTool">📚 六合一精讀翻卡與短長答溫習</button>
-            <button type="button" class="btn btn-jade" id="btnOpenReciteTool">🎙️ 原文背誦／默寫特訓（${(passage.recitations || []).length} 題）</button>
+            <button type="button" class="btn btn-jade" id="btnOpenReciteTool">✍️ 原文背誦／默寫特訓（${(passage.recitations || []).length} 題）</button>
             ${pastPaperList.length > 0 ? `<button type="button" class="btn btn-dse-past" id="btnOpenPastPaperDrill">🏛️ 歷屆 DSE 真題特訓（${pastPaperList.length} 題）</button>` : ''}
           </div>
         </div>
@@ -2968,7 +2970,7 @@
 
   // ---- 跨篇 DSE 綜合大考（1.25x 功名積分，動態涵蓋全部已開放篇章＋跨篇歷屆真題）----
   function startCrossExam() {
-    const iconFor = (pid) => (pid === 'yueyang' ? '🏯' : pid === 'lunyu' ? '📜' : pid === 'quanxue' ? '📘' : pid === 'xiaoyao' ? '🕊️' : pid === 'lianpo' ? '🛡️' : pid === 'chushi' ? '⚔️' : pid === 'shishuo' ? '🎓' : pid === 'xishan' ? '⛰️' : pid === 'liuguo' ? '🏛️' : pid === 'yuwo' ? '🐟' : '📖');
+    const iconFor = (pid) => (pid === 'yueyang' ? '🏯' : pid === 'lunyu' ? '📜' : pid === 'quanxue' ? '📘' : pid === 'xiaoyao' ? '🕊️' : pid === 'lianpo' ? '🛡️' : pid === 'chushi' ? '⚔️' : pid === 'shishuo' ? '🎓' : pid === 'xishan' ? '⛰️' : pid === 'liuguo' ? '🏛️' : pid === 'tangshi' ? '🏔️' : pid === 'cisan' ? '🌊' : pid === 'yuwo' ? '🐟' : '📖');
     const activePids = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active && QXF.DATA && QXF.DATA[p.id]).map((p) => p.id);
     const cp = QXF.DATA['cross-past'] && QXF.DATA['cross-past'].questions ? QXF.DATA['cross-past'].questions['analysis-mc'] : [];
     const pick = (arr, n, tag, pid) => shuffleArray(arr || []).slice(0, n).map((q) => {
@@ -3043,7 +3045,7 @@
   // ---- 今日強心 5 題（每日跨篇快閃打卡任務，動態涵蓋全部已開放篇章）----
   function startDailyChallenge() {
     const todayStr = QXF.Honors ? QXF.Honors.getHkDateStr() : new Date().toISOString().slice(0, 10);
-    const iconFor = (pid) => (pid === 'yueyang' ? '🏯' : pid === 'lunyu' ? '📜' : pid === 'quanxue' ? '📘' : pid === 'xiaoyao' ? '🕊️' : pid === 'lianpo' ? '🛡️' : pid === 'chushi' ? '⚔️' : pid === 'shishuo' ? '🎓' : pid === 'xishan' ? '⛰️' : pid === 'liuguo' ? '🏛️' : pid === 'yuwo' ? '🐟' : '📖');
+    const iconFor = (pid) => (pid === 'yueyang' ? '🏯' : pid === 'lunyu' ? '📜' : pid === 'quanxue' ? '📘' : pid === 'xiaoyao' ? '🕊️' : pid === 'lianpo' ? '🛡️' : pid === 'chushi' ? '⚔️' : pid === 'shishuo' ? '🎓' : pid === 'xishan' ? '⛰️' : pid === 'liuguo' ? '🏛️' : pid === 'tangshi' ? '🏔️' : pid === 'cisan' ? '🌊' : pid === 'yuwo' ? '🐟' : '📖');
     const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active).map((p) => ({ id: p.id, tag: `${iconFor(p.id)} ${p.title}` }));
     const allFast = [];
     activePassages.forEach(({ id, tag }) => {
@@ -3136,6 +3138,8 @@
       shishuo: '🎓 《師說》',
       xishan: '⛰️ 《始得西山宴遊記》',
       liuguo: '🏛️ 《六國論》',
+      tangshi: '🏔️ 《唐詩三首》',
+      cisan: '🌊 《詞三首》',
       yuwo: '🐟 《魚我所欲也》'
     };
     (QXF.CONFIG.PASSAGES || []).filter((p) => p.active).map((p) => p.id).forEach((pid) => {
@@ -4487,6 +4491,8 @@
                   <span class="badge ${bp.shishuo >= 80 ? 'badge-jade' : 'badge-muted'}">🎓 師說最高：${bp.shishuo ? bp.shishuo + '%' : '未做'}</span>
                   <span class="badge ${bp.xishan >= 80 ? 'badge-jade' : 'badge-muted'}">⛰️ 始得西山最高：${bp.xishan ? bp.xishan + '%' : '未做'}</span>
                   <span class="badge ${bp.liuguo >= 80 ? 'badge-jade' : 'badge-muted'}">🏛️ 六國論最高：${bp.liuguo ? bp.liuguo + '%' : '未做'}</span>
+                  <span class="badge ${bp.tangshi >= 80 ? 'badge-jade' : 'badge-muted'}">🏔️ 唐詩三首最高：${bp.tangshi ? bp.tangshi + '%' : '未做'}</span>
+                  <span class="badge ${bp.cisan >= 80 ? 'badge-jade' : 'badge-muted'}">🌊 詞三首最高：${bp.cisan ? bp.cisan + '%' : '未做'}</span>
                   <span class="badge ${bp.yuwo >= 80 ? 'badge-jade' : 'badge-muted'}">🐟 魚我所欲也最高：${bp.yuwo ? bp.yuwo + '%' : '未做'}</span>
                   <span class="badge badge-gold">📜 榮譽狀：${honors.unlockedCertificates.length}/${honors.certificates.length}</span>
                   <span class="badge badge-indigo">🏅 徽章：${honors.unlockedBadges.length}/${honors.badges.length}</span>
@@ -4597,6 +4603,8 @@
               <option value="shishuo" ${state.filters.passageId === 'shishuo' ? 'selected' : ''}>《師說》</option>
               <option value="xishan" ${state.filters.passageId === 'xishan' ? 'selected' : ''}>《始得西山宴遊記》</option>
               <option value="liuguo" ${state.filters.passageId === 'liuguo' ? 'selected' : ''}>《六國論》</option>
+              <option value="tangshi" ${state.filters.passageId === 'tangshi' ? 'selected' : ''}>《唐詩三首》</option>
+              <option value="cisan" ${state.filters.passageId === 'cisan' ? 'selected' : ''}>《詞三首》</option>
               <option value="yuwo" ${state.filters.passageId === 'yuwo' ? 'selected' : ''}>《魚我所欲也》</option>
               <option value="cross" ${state.filters.passageId === 'cross' ? 'selected' : ''}>跨篇 DSE 綜合大考</option>
               <option value="blitz" ${state.filters.passageId === 'blitz' ? 'selected' : ''}>60 秒極速強攻賽</option>
@@ -5132,6 +5140,8 @@
         <button type="button" class="btn btn-sm ${scope === 'shishuo' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="shishuo">🎓 師說</button>
         <button type="button" class="btn btn-sm ${scope === 'xishan' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="xishan">⛰️ 始得西山</button>
         <button type="button" class="btn btn-sm ${scope === 'liuguo' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="liuguo">🏛️ 六國論</button>
+        <button type="button" class="btn btn-sm ${scope === 'tangshi' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="tangshi">🏔️ 唐詩三首</button>
+        <button type="button" class="btn btn-sm ${scope === 'cisan' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="cisan">🌊 詞三首</button>
         <button type="button" class="btn btn-sm ${scope === 'yuwo' ? 'btn-gold' : 'btn-outline'} tlb-scope-btn" data-tscope="yuwo">🐟 魚我所欲也</button>
       </div>
     `;
@@ -5383,7 +5393,7 @@
             <select class="select" id="bankModeSelect">
               <option value="ALL" ${state.bankModeId === 'ALL' ? 'selected' : ''}>全部題型（11 種練習＋背默）</option>
               ${MODE_META.map((m) => `<option value="${escapeHtml(m.id)}" ${state.bankModeId === m.id ? 'selected' : ''}>${m.icon} ${escapeHtml(m.title)}</option>`).join('')}
-              <option value="recitations" ${state.bankModeId === 'recitations' ? 'selected' : ''}>🎙️ 原文背誦／默寫題庫</option>
+              <option value="recitations" ${state.bankModeId === 'recitations' ? 'selected' : ''}>✍️ 原文背誦／默寫題庫</option>
             </select>
           </div>
         </div>
@@ -5554,7 +5564,7 @@
       if (recList.length) {
         modeSections.push(`
           <section class="bank-section mb-3">
-            <h3 class="text-serif mb-2" style="margin-top:0;color:var(--indigo-900);font-size:1.08rem;">🎙️ 原文背誦／默寫題庫（共 ${recList.length} 題）</h3>
+            <h3 class="text-serif mb-2" style="margin-top:0;color:var(--indigo-900);font-size:1.08rem;">✍️ 原文背誦／默寫題庫（共 ${recList.length} 題）</h3>
             ${recList.map((rc, i) => {
               const rKey = `${pid}:recitations:${i}`;
               const rAnsVisible = showAns || state.bankRevealedAns.has(rKey);
@@ -6498,7 +6508,7 @@
     document.getElementById('modalBackdrop').onclick = (e) => { if (e.target.id === 'modalBackdrop') closeModal(); };
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=29').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=30').then((reg) => {
         try { reg.update(); } catch (e) {}
       }).catch(() => {});
     }
