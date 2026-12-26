@@ -58,6 +58,12 @@
     bankRevealedAns: new Set(),
     bankRevealedHint: new Set(),
     bankLoadingPid: '',
+    asnSelectedId: '',
+    asnFilterClass: 'ALL',
+    asnFilterStatus: 'ALL',
+    asnDraftTargetType: 'class',
+    asnDraftStuClassFilter: 'ALL',
+    asnShowCreateForm: false,
     honorsFilters: {
       className: 'ALL',
       studentId: 'ALL',
@@ -924,10 +930,80 @@
     const myMistakes = QXF.Storage.getMistakes(user);
     const dailyDone = QXF.Storage.hasCompletedDailyToday(user);
     const todayHk = QXF.Honors ? QXF.Honors.getHkDateStr() : new Date().toISOString().slice(0, 10);
+    const myAssignments = isGuest
+      ? []
+      : QXF.Storage.getMyAssignments().filter((a) => a.status !== 'closed' || myRecords.some((r) => r.assignmentId === a.id));
 
     const bestAccFor = (pid) => {
       const sub = myRecords.filter((r) => r.passageId === pid);
       return sub.length ? Math.max(...sub.map((r) => Number(r.accuracy || 0))) : null;
+    };
+
+    const renderStudentAssignmentsBannerHtml = () => {
+      if (isGuest || !myAssignments.length) return '';
+      const toDaysDiff = (dueStr) => {
+        if (!dueStr) return 999;
+        const t0 = new Date(todayHk + 'T00:00:00+08:00').getTime();
+        const t1 = new Date(dueStr + 'T00:00:00+08:00').getTime();
+        return Math.round((t1 - t0) / 86400000);
+      };
+      return `
+        <section class="card mb-3 asn-student-box">
+          <div class="flex-between mb-2">
+            <div>
+              <span class="badge badge-crimson">📌 老師指派限期測驗</span>
+              <h3 class="text-serif" style="margin:5px 0 2px;color:var(--indigo-900);font-size:1.18rem;">你的專屬限期測驗任務（共 ${myAssignments.length} 項）</h3>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="btnRefreshMyAsns">🔄 重新整理任務</button>
+          </div>
+          <div class="asn-stu-grid">
+            ${myAssignments.map((asn) => {
+              const tries = myRecords.filter((r) => r.assignmentId === asn.id).sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+              const done = tries.length > 0;
+              const bestRec = done ? tries.reduce((b, r) => (Number(r.score || 0) > Number(b.score || 0) ? r : b), tries[0]) : null;
+              const chosenRec = done ? (asn.scoringRule === 'first' ? tries[0] : bestRec) : null;
+              const daysLeft = toDaysDiff(asn.dueDate);
+              const isClosed = asn.status === 'closed';
+              const reachedCap = asn.maxAttempts > 0 && tries.length >= asn.maxAttempts;
+              const duePill = isClosed
+                ? `<span class="badge badge-muted">🔒 已停止收卷</span>`
+                : daysLeft < 0
+                  ? `<span class="badge badge-crimson">⏰ 已逾期 ${Math.abs(daysLeft)} 天</span>`
+                  : daysLeft === 0
+                    ? `<span class="badge badge-crimson">⚡ 今日截止</span>`
+                    : `<span class="badge badge-gold">🔥 尚餘 ${daysLeft} 天（${escapeHtml(asn.dueDate)} 截止）</span>`;
+              return `
+                <article class="asn-stu-card ${done ? 'is-done' : ''}">
+                  <div>
+                    <div class="flex-between mb-1" style="gap:6px;">
+                      <span class="badge ${done ? 'badge-jade' : 'badge-indigo'}">${done ? `✅ 已完成（${tries.length} 次）` : '⏳ 尚未完成'}</span>
+                      ${duePill}
+                    </div>
+                    <h4 class="text-serif" style="margin:4px 0;color:var(--indigo-900);font-size:1.05rem;">${escapeHtml(asn.title)}</h4>
+                    <div class="text-muted" style="font-size:0.82rem;">
+                      範圍：${escapeHtml(asn.passageTitle)} ・ ${escapeHtml(asn.modeTitle)}${asn.questionCount ? `（${asn.questionCount} 題）` : ''}${asn.pastOnly ? '・🏛️ 歷屆真題' : ''}<br />
+                      派發老師：${escapeHtml(asn.createdBy || '老師')} ｜ ${asn.maxAttempts > 0 ? `限考 ${asn.maxAttempts} 次` : '不限次數'}（${asn.scoringRule === 'first' ? '採計首考分' : '採計最高分'}）
+                    </div>
+                    ${done && chosenRec ? `
+                      <div class="mt-2" style="font-size:0.86rem;color:#065f46;font-weight:700;">
+                        📊 已記錄成績：${chosenRec.score} / ${chosenRec.maxScore} 分（準確率 ${chosenRec.accuracy}%）
+                      </div>
+                    ` : ''}
+                  </div>
+                  <div class="mt-2">
+                    ${isClosed
+                      ? `<button type="button" class="btn btn-outline btn-sm" style="width:100%;" disabled>🔒 本次測驗已結束收卷</button>`
+                      : reachedCap
+                        ? `<button type="button" class="btn btn-outline btn-sm" style="width:100%;" disabled>✅ 已交卷（已達 ${asn.maxAttempts} 次上限）</button>`
+                        : `<button type="button" class="btn ${done ? 'btn-outline' : 'btn-primary'} btn-sm btn-start-asn" data-asn-id="${escapeHtml(asn.id)}" style="width:100%;">${done ? '🔄 再考一次（刷新最高分）' : '📝 立即開始老師指派測驗 ➔'}</button>`
+                    }
+                  </div>
+                </article>
+              `;
+            }).join('')}
+          </div>
+        </section>
+      `;
     };
 
     let tabBody = '';
@@ -935,6 +1011,7 @@
     if (state.hubTab === 'lessons') {
       const passages = QXF.CONFIG.PASSAGES.filter((p) => p.active || settings.showLockedPassages);
       tabBody = `
+        ${renderStudentAssignmentsBannerHtml()}
         <div class="arena-grid">
           <div class="arena-card exam">
             <div>
@@ -1139,6 +1216,28 @@
     if (blitzBtn) blitzBtn.onclick = () => withAllPassages(blitzBtn, () => startBlitzChallenge());
     const dailyBtn = document.getElementById('btnStartDaily');
     if (dailyBtn) dailyBtn.onclick = () => withAllPassages(dailyBtn, () => startDailyChallenge());
+
+    const refAsnBtn = document.getElementById('btnRefreshMyAsns');
+    if (refAsnBtn) {
+      refAsnBtn.onclick = async () => {
+        refAsnBtn.disabled = true;
+        refAsnBtn.textContent = '⏳ 更新中…';
+        await QXF.Storage.refreshMyAssignments();
+        renderStudentHub(root);
+        toast('✅ 已更新最新老師指派測驗！');
+      };
+    }
+    root.querySelectorAll('.btn-start-asn').forEach((btn) => {
+      btn.onclick = () => {
+        const asn = QXF.Storage.getMyAssignments().find((a) => a.id === btn.dataset.asnId);
+        if (!asn) { toast('找不到此測驗任務，請重新整理。'); return; }
+        if (asn.passageId === 'cross') {
+          withAllPassages(btn, () => startAssignmentQuiz(asn));
+        } else {
+          withSinglePassage(asn.passageId, btn, () => startAssignmentQuiz(asn));
+        }
+      };
+    });
 
     root.querySelectorAll('.open-passage-btn').forEach((btn) => {
       btn.onclick = () => withSinglePassage(btn.dataset.id, btn, () => {
@@ -2313,12 +2412,14 @@
     return ordered.map((q) => randomizeSingleQuestion(q));
   }
 
-  function launchQuizWithList({ passageId, passageTitle, modeId, modeTitle, questions, xpMultiplier = 1, bonusXp = 0 }) {
+  function launchQuizWithList({ passageId, passageTitle, modeId, modeTitle, questions, xpMultiplier = 1, bonusXp = 0, assignmentId = '', assignmentTitle = '' }) {
     state.quiz = {
       passageId,
       passageTitle,
       modeId,
       modeTitle,
+      assignmentId,
+      assignmentTitle,
       questions,
       xpMultiplier,
       bonusXp,
@@ -2361,6 +2462,71 @@
       modeTitle: (meta ? meta.title : modeId) + (isTeacherPreview ? '（老師試玩預覽・不計分）' : ''),
       questions: randomized,
       xpMultiplier: modeId === 'comprehensive' ? 1.15 : 1
+    });
+  }
+
+  // ---- 啟動老師指派限期測驗（同份任務固定題目集以保公平，選項按人隨機洗牌防偷望） ----
+  function startAssignmentQuiz(asn) {
+    if (!asn) return;
+    const objectiveModes = ['vocab-mc', 'vocab-fill', 'trans-mc', 'analysis-mc', 'analysis-fill'];
+    let pool = [];
+
+    const collectFromPassage = (pid) => {
+      const p = QXF.DATA && QXF.DATA[pid];
+      if (!p || !p.questions) return;
+      const tag = p.title || pid;
+      if (asn.modeId === 'past-paper') {
+        getPassagePastPaperQuestions(p).forEach((q) => {
+          pool.push(Object.assign({}, q, { _tag: tag, _passageId: pid, _passageTitle: p.title }));
+        });
+      } else if (asn.modeId === 'objective-mix') {
+        objectiveModes.forEach((mid) => {
+          (p.questions[mid] || []).forEach((q) => {
+            pool.push(Object.assign({}, q, { _tag: tag, _passageId: pid, _passageTitle: p.title, _modeId: mid }));
+          });
+        });
+      } else {
+        (p.questions[asn.modeId] || []).forEach((q) => {
+          pool.push(Object.assign({}, q, { _tag: tag, _passageId: pid, _passageTitle: p.title, _modeId: asn.modeId }));
+        });
+      }
+    };
+
+    if (asn.passageId === 'cross') {
+      ['yueyang', 'lunyu', 'lianpo'].forEach(collectFromPassage);
+      if (QXF.DATA && QXF.DATA['cross-past'] && QXF.DATA['cross-past'].questions) {
+        (QXF.DATA['cross-past'].questions['analysis-mc'] || []).forEach((q) => {
+          pool.push(Object.assign({}, q, { _tag: '🏛️ 跨篇歷屆真題', _passageId: 'cross-past', _passageTitle: '跨篇歷屆真題', _modeId: 'analysis-mc' }));
+        });
+      }
+    } else {
+      collectFromPassage(asn.passageId);
+    }
+
+    if (asn.pastOnly) {
+      const pastPool = pool.filter((q) => Boolean(q && q.pastPaper));
+      if (pastPool.length) pool = pastPool;
+    }
+
+    if (!pool.length) {
+      toast('此測驗範圍暫無可用題目，請通知老師調整設定。');
+      return;
+    }
+
+    // 使用任務 ID 作為種子決定抽題清單（全班同卷公平），再逐題洗牌選項次序防偷窺
+    const ordered = seededShuffle(pool, asn.id || asn.title);
+    const limit = asn.questionCount && asn.questionCount > 0 ? Math.min(asn.questionCount, ordered.length) : ordered.length;
+    const picked = ordered.slice(0, limit).map((q) => randomizeSingleQuestion(q, asn.passageId === 'cross' ? q._tag : ''));
+
+    launchQuizWithList({
+      passageId: asn.passageId,
+      passageTitle: `📌 ${asn.title}`,
+      modeId: asn.modeId || 'assignment',
+      modeTitle: `${asn.passageTitle}・${asn.modeTitle}（老師指派）`,
+      assignmentId: asn.id,
+      assignmentTitle: asn.title,
+      questions: picked,
+      xpMultiplier: 1.15
     });
   }
 
@@ -3264,6 +3430,7 @@
         maxStreak: quiz.bestStreak,
         durationSec: quiz.elapsedSec,
         pointsEarned,
+        assignmentId: quiz.assignmentId || '',
         details: quiz.results
       });
       if (saveRes && saveRes.ok && saveRes.record) {
@@ -3327,6 +3494,7 @@
       <div class="card" style="max-width:780px;margin:0 auto;border-top:5px solid var(--gold);">
         <div style="text-align:center;">
           <span class="badge badge-gold">${user.role === 'student' ? '✅ 戰績已同步至雲端龍門金榜' : '🧭 訪客體驗完成'}</span>
+          ${quiz.assignmentId ? `<div class="mt-2"><span class="badge badge-jade" style="font-size:0.9rem;padding:6px 12px;">📌 已成功繳交老師指派測驗：「${escapeHtml(quiz.assignmentTitle || quiz.passageTitle)}」！</span></div>` : ''}
           <h2 class="text-serif mt-2" style="color:var(--indigo-900);font-size:1.75rem;margin-bottom:4px;">🎉 恭喜完成 ${escapeHtml(quiz.passageTitle)}！</h2>
           <p class="text-muted" style="margin-top:0;">${escapeHtml(quiz.modeTitle)} ｜ <strong>${escapeHtml(dseGrade)}</strong></p>
         </div>
@@ -3505,16 +3673,18 @@
     const user = state.user || { name: '一般老師', email: '' };
     const students = QXF.Storage.getStudents();
     const allRecords = QXF.Storage.getRecords();
+    const assignments = QXF.Storage.getAssignments();
     const records = filterRecords(allRecords, students);
 
     root.innerHTML = `
       <div class="card mb-3">
-        <span class="badge badge-jade">一般老師介面（Viewer 唯讀權限・實名檢視）</span>
+        <span class="badge badge-jade">一般老師介面（實名檢視・派卷收卷・成績匯出）</span>
         <h2 class="text-serif" style="margin:6px 0 4px;color:var(--indigo-900);">👩‍🏫 歡迎，${escapeHtml(user.name)}</h2>
-        <p class="text-muted" style="margin:0;">電郵：${escapeHtml(user.email)} ｜ 您可依班別或個別同學檢視實名學習紀錄、龍門金榜＆爭霸、榮譽狀與專屬徽章獲取狀況，並可新增學生資料。</p>
+        <p class="text-muted" style="margin:0;">電郵：${escapeHtml(user.email)} ｜ 您可依班別或個別同學檢視實名學習紀錄並匯出 CSV、派發限期測驗與收卷、查閱金榜與榮譽狀、備課題庫及新增學生資料。</p>
 
         <div class="tabs mt-3">
-          <button type="button" class="tab-btn ${state.teacherTab === 'records' ? 'active' : ''}" data-ttab="records">📊 學習紀錄（按班／按同學）</button>
+          <button type="button" class="tab-btn ${state.teacherTab === 'records' ? 'active' : ''}" data-ttab="records">📊 學習紀錄與匯出</button>
+          <button type="button" class="tab-btn ${state.teacherTab === 'assignments' ? 'active' : ''}" data-ttab="assignments">📋 派發測驗與收卷（${assignments.length}）</button>
           <button type="button" class="tab-btn ${state.teacherTab === 'leaderboard' ? 'active' : ''}" data-ttab="leaderboard">🏆 龍門金榜＆爭霸（實名）</button>
           <button type="button" class="tab-btn ${state.teacherTab === 'honors' ? 'active' : ''}" data-ttab="honors">🏅 榮譽狀＆專屬徽章</button>
           <button type="button" class="tab-btn ${state.teacherTab === 'bank' ? 'active' : ''}" data-ttab="bank">📚 題庫總覽與答案</button>
@@ -3522,6 +3692,7 @@
         </div>
 
         ${state.teacherTab === 'records' ? renderAnalyticsPaneHtml(records, students, allRecords, false) : ''}
+        ${state.teacherTab === 'assignments' ? renderTeacherAssignmentsPaneHtml(students, allRecords) : ''}
         ${state.teacherTab === 'leaderboard' ? renderTeacherLeaderboardPaneHtml(students, allRecords) : ''}
         ${state.teacherTab === 'honors' ? renderTeacherHonorsPaneHtml(students, allRecords) : ''}
         ${state.teacherTab === 'bank' ? renderTeacherBankPaneHtml() : ''}
@@ -3585,7 +3756,8 @@
     document.querySelectorAll('[data-ttab]').forEach((btn) => {
       btn.onclick = () => { state.teacherTab = btn.dataset.ttab; renderGeneralTeacher(root); };
     });
-    bindFilterEvents(root, () => renderGeneralTeacher(root), false);
+    bindFilterEvents(root, () => renderGeneralTeacher(root), false, records);
+    bindTeacherAssignmentsEvents(root, () => renderGeneralTeacher(root));
     bindTeacherLeaderboardEvents(root, () => renderGeneralTeacher(root), false);
     bindTeacherHonorsEvents(root, () => renderGeneralTeacher(root), false);
     bindTeacherBankEvents(root, () => renderGeneralTeacher(root));
@@ -3630,6 +3802,7 @@
     const students = QXF.Storage.getStudents();
     const teachers = QXF.Storage.getTeachers();
     const allRecords = QXF.Storage.getRecords();
+    const assignments = QXF.Storage.getAssignments();
     const filteredRecords = filterRecords(allRecords, students);
     const settings = QXF.Storage.getSettings();
 
@@ -3637,10 +3810,11 @@
       <div class="card mb-3">
         <span class="badge badge-red">👑 超級管理員專區（實名檢視）</span>
         <h2 class="text-serif" style="margin:6px 0 4px;color:var(--indigo-900);">強攻十二篇 — 超級管理後台</h2>
-        <p class="text-muted" style="margin:0;">實名檢視龍門金榜＆爭霸、學生榮譽狀與徽章獲取狀況、依班別或個別同學查閱學習紀錄、管理名單及匯出報告。</p>
+        <p class="text-muted" style="margin:0;">派發限期測驗與一鍵匯出成績、實名檢視龍門金榜＆爭霸、學生榮譽狀與徽章獲取狀況、依班別或個別同學查閱學習紀錄及管理名單。</p>
 
         <div class="tabs mt-3">
           <button type="button" class="tab-btn ${state.adminTab === 'analytics' ? 'active' : ''}" data-atab="analytics">📊 學習紀錄與匯出</button>
+          <button type="button" class="tab-btn ${state.adminTab === 'assignments' ? 'active' : ''}" data-atab="assignments">📋 派發測驗與收卷（${assignments.length}）</button>
           <button type="button" class="tab-btn ${state.adminTab === 'leaderboard' ? 'active' : ''}" data-atab="leaderboard">🏆 龍門金榜＆爭霸（實名）</button>
           <button type="button" class="tab-btn ${state.adminTab === 'honors' ? 'active' : ''}" data-atab="honors">🏅 榮譽狀＆專屬徽章</button>
           <button type="button" class="tab-btn ${state.adminTab === 'bank' ? 'active' : ''}" data-atab="bank">📚 題庫總覽與答案</button>
@@ -3651,6 +3825,7 @@
 
         <div id="adminPane">
           ${state.adminTab === 'analytics' ? renderAnalyticsPaneHtml(filteredRecords, students, allRecords, true) : ''}
+          ${state.adminTab === 'assignments' ? renderTeacherAssignmentsPaneHtml(students, allRecords) : ''}
           ${state.adminTab === 'leaderboard' ? renderTeacherLeaderboardPaneHtml(students, allRecords) : ''}
           ${state.adminTab === 'honors' ? renderTeacherHonorsPaneHtml(students, allRecords) : ''}
           ${state.adminTab === 'bank' ? renderTeacherBankPaneHtml() : ''}
@@ -3664,7 +3839,8 @@
     document.querySelectorAll('[data-atab]').forEach((btn) => {
       btn.onclick = () => { state.adminTab = btn.dataset.atab; renderSuperAdmin(root); };
     });
-    bindFilterEvents(root, () => renderSuperAdmin(root), true);
+    bindFilterEvents(root, () => renderSuperAdmin(root), true, filteredRecords);
+    bindTeacherAssignmentsEvents(root, () => renderSuperAdmin(root));
     bindTeacherLeaderboardEvents(root, () => renderSuperAdmin(root), true);
     bindTeacherHonorsEvents(root, () => renderSuperAdmin(root), true);
     bindTeacherBankEvents(root, () => renderSuperAdmin(root));
@@ -3850,13 +4026,13 @@
 
         <div class="flex-between mt-2">
           <button type="button" class="btn btn-outline btn-sm" id="btnResetFilters">↺ 重設全部篩選</button>
-          ${canExport ? `
-            <div class="flex-gap">
-              <button type="button" class="btn btn-jade btn-sm" id="btnExportCsv">📥 匯出 CSV（Google Sheet / Excel）</button>
+          <div class="flex-gap">
+            <button type="button" class="btn btn-jade btn-sm" id="btnExportCsv">📥 匯出篩選成績 CSV（Excel 適用）</button>
+            ${canExport ? `
               <button type="button" class="btn btn-outline btn-sm" id="btnExportTxt">📄 匯出文字報告 (.txt)</button>
               <button type="button" class="btn btn-primary btn-sm" id="btnBackupDrive">☁️ 備份報告到 Google Drive</button>
-            </div>
-          ` : ''}
+            ` : ''}
+          </div>
         </div>
       </div>
 
@@ -3903,6 +4079,446 @@
         </table>
       </div>
     `;
+  }
+
+  // =========================================================================
+  // 老師／超級管理員專屬：📋 派發限期測驗、即時收卷點名與一鍵匯出 CSV 成績單
+  // =========================================================================
+  function getDefaultHkDateOffset(days) {
+    const d = new Date(Date.now() + Number(days || 0) * 86400000);
+    return QXF.Honors && QXF.Honors.getHkDateStr ? QXF.Honors.getHkDateStr(d) : d.toISOString().slice(0, 10);
+  }
+
+  function renderTeacherAssignmentsPaneHtml(students, allRecords) {
+    const assignments = QXF.Storage.getAssignments();
+    const classSet = getSortedClassesForTeacher(students, allRecords);
+    const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active);
+    const showCreate = state.asnShowCreateForm || assignments.length === 0;
+
+    if ((!state.asnSelectedId || !assignments.some((a) => a.id === state.asnSelectedId)) && assignments.length) {
+      state.asnSelectedId = assignments[0].id;
+    }
+    const selectedAsn = assignments.find((a) => a.id === state.asnSelectedId) || null;
+    const rosterData = selectedAsn ? QXF.Storage.computeAssignmentRoster(selectedAsn, state.asnFilterClass) : null;
+    const filteredRosterRows = rosterData
+      ? rosterData.rows.filter((row) => state.asnFilterStatus === 'ALL' || row.status === state.asnFilterStatus)
+      : [];
+
+    const stuListForPicker = getSortedStudentsForClass(students, state.asnDraftStuClassFilter);
+    const todayStr = getDefaultHkDateOffset(0);
+    const dueStr = getDefaultHkDateOffset(7);
+
+    const targetLabel = (a) => {
+      if (a.targetType === 'all') return '全體學生';
+      if (a.targetType === 'class') return `${(a.targetClasses || []).join('、')} 班`;
+      return `個別指定 ${(a.targetStudentIds || []).length} 位學生`;
+    };
+
+    return `
+      <div class="teacher-realname-bar mb-3">
+        <div class="flex-between">
+          <div>
+            <strong>📋 派發限期測驗與收卷中心（超級管理員及一般老師皆可使用）</strong>
+            <div style="font-size:0.83rem;margin-top:2px;">可設定測試試卷派發給「指定班別」或「個別學生」，設定截止日期與限考次數；同份任務全班抽題一致以保公平，並支援一鍵匯出 Excel/CSV 成績單與複製未交名單！</div>
+          </div>
+          <button type="button" class="btn ${showCreate ? 'btn-outline' : 'btn-primary'} btn-sm" id="btnToggleCreateAsn">
+            ${showCreate && assignments.length > 0 ? '▲ 收起建卷表單' : '➕ 建立並派發新測驗'}
+          </button>
+        </div>
+      </div>
+
+      ${showCreate ? `
+        <div class="card-subtle mb-3" style="border:2px solid var(--indigo);background:#fbfcff;">
+          <h3 class="text-serif" style="margin:0 0 10px;color:var(--indigo-900);">➕ 建立並派發限期測試試卷</h3>
+          <div class="grid-2" style="gap:12px;">
+            <div class="form-group">
+              <label class="form-label" for="asnTitle">① 試卷名稱 *</label>
+              <input class="input" id="asnTitle" placeholder="例如：4T 班《岳陽樓記》歷屆真題小測" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="asnTargetType">② 派發對象類型 *</label>
+              <select class="select" id="asnTargetType">
+                <option value="class" ${state.asnDraftTargetType === 'class' ? 'selected' : ''}>🏫 指定班別（可複選多個班別）</option>
+                <option value="student" ${state.asnDraftTargetType === 'student' ? 'selected' : ''}>🎓 指定個別學生（補底／拔尖專用）</option>
+                <option value="all" ${state.asnDraftTargetType === 'all' ? 'selected' : ''}>🌐 全體已登記學生</option>
+              </select>
+            </div>
+          </div>
+
+          ${state.asnDraftTargetType === 'class' ? `
+            <div class="form-group">
+              <label class="form-label">勾選目標班別（可多選）*</label>
+              <div class="asn-check-wrap">
+                ${classSet.length ? classSet.map((c) => `
+                  <label class="asn-chk-chip">
+                    <input type="checkbox" class="asn-cls-chk" value="${escapeHtml(c)}" />
+                    <span>${escapeHtml(c)} 班</span>
+                  </label>
+                `).join('') : '<span class="text-muted">暫無已登記班別，請先新增學生名單。</span>'}
+              </div>
+            </div>
+          ` : ''}
+
+          ${state.asnDraftTargetType === 'student' ? `
+            <div class="form-group">
+              <div class="flex-between mb-1">
+                <label class="form-label" style="margin:0;">勾選目標個別學生（可多選）*</label>
+                <div class="flex-gap" style="gap:6px;">
+                  <select class="select" id="asnDraftStuClsFlt" style="width:auto;padding:4px 8px;font-size:0.82rem;">
+                    <option value="ALL">全部班別</option>
+                    ${classSet.map((c) => `<option value="${escapeHtml(c)}" ${state.asnDraftStuClassFilter === c ? 'selected' : ''}>${escapeHtml(c)} 班</option>`).join('')}
+                  </select>
+                  <button type="button" class="btn btn-outline btn-sm" id="btnAsnSelectVisibleStu">全選目前名單</button>
+                </div>
+              </div>
+              <div class="asn-check-wrap" style="max-height:170px;overflow-y:auto;">
+                ${stuListForPicker.map((s) => `
+                  <label class="asn-chk-chip">
+                    <input type="checkbox" class="asn-stu-chk" value="${escapeHtml(s.id || QXF.Storage.getStudentKey(s))}" />
+                    <span>${escapeHtml(s.className)}(${escapeHtml(s.classNo)}) ${escapeHtml(s.fullName)}</span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="grid-3" style="gap:10px;">
+            <div class="form-group">
+              <label class="form-label" for="asnPassageId">③ 篇章範圍 *</label>
+              <select class="select" id="asnPassageId">
+                ${activePassages.map((p) => `<option value="${escapeHtml(p.id)}">第 ${p.order} 篇・${escapeHtml(p.title)}</option>`).join('')}
+                <option value="cross">🏆 跨篇綜合（涵蓋全部已開放篇章＋跨篇真題）</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="asnModeId">④ 測驗題型模式 *</label>
+              <select class="select" id="asnModeId">
+                <option value="objective-mix">🎯 客觀題精準小測（選擇＋填充＋判斷・自動精準計分）</option>
+                <option value="past-paper">🏛️ 歷屆 DSE 真題特訓（只考歷屆文憑試真題）</option>
+                ${MODE_META.map((m) => `<option value="${escapeHtml(m.id)}">${m.icon} ${escapeHtml(m.title)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="asnQCount">⑤ 題目數量</label>
+              <select class="select" id="asnQCount">
+                <option value="5">5 題（快測）</option>
+                <option value="8">8 題</option>
+                <option value="10" selected>10 題（標準小測）</option>
+                <option value="15">15 題</option>
+                <option value="0">全部題目</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-4" style="gap:10px;">
+            <div class="form-group">
+              <label class="form-label" for="asnStartDate">⑥ 開始日期</label>
+              <input class="input" id="asnStartDate" type="date" value="${escapeHtml(todayStr)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="asnDueDate">⑦ 截止日期 *</label>
+              <input class="input" id="asnDueDate" type="date" value="${escapeHtml(dueStr)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="asnMaxAttempts">⑧ 限考次數</label>
+              <select class="select" id="asnMaxAttempts">
+                <option value="1" selected>限考 1 次（正式小測）</option>
+                <option value="2">最多 2 次</option>
+                <option value="3">最多 3 次</option>
+                <option value="0">不限次數（功課練習）</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="asnScoringRule">⑨ 採計分數規則</label>
+              <select class="select" id="asnScoringRule">
+                <option value="first">採計首次成績</option>
+                <option value="best" selected>採計最高成績</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex-between mt-1">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.88rem;font-weight:700;color:#991b1b;cursor:pointer;">
+              <input type="checkbox" id="asnPastOnly" />
+              <span>🏛️ 僅從「歷屆 DSE 試題」中抽題（如所選題型含歷屆真題）</span>
+            </label>
+            <button type="button" class="btn btn-primary" id="btnCreateAssignment">🚀 立即派發測驗</button>
+          </div>
+        </div>
+      ` : ''}
+
+      ${assignments.length === 0 ? `
+        <div class="card-subtle" style="text-align:center;padding:28px;">
+          <div style="font-size:2rem;">📋</div>
+          <strong style="color:var(--indigo-900);">暫未派發任何限期測驗</strong>
+          <p class="text-muted mt-1">填寫上方表單即可向指定班別或個別學生派發測試試卷，學生登入後會立即在大廳頂部看到待辦任務！</p>
+        </div>
+      ` : `
+        <div class="asn-list-strip mb-3">
+          ${assignments.map((a) => {
+            const st = QXF.Storage.computeAssignmentRoster(a, 'ALL').summary;
+            const active = selectedAsn && selectedAsn.id === a.id;
+            return `
+              <button type="button" class="asn-pick-card ${active ? 'active' : ''}" data-pick-asn="${escapeHtml(a.id)}">
+                <div class="flex-between" style="gap:6px;">
+                  <span class="badge ${a.status === 'closed' ? 'badge-muted' : 'badge-jade'}">${a.status === 'closed' ? '🔒 已關閉' : '🟢 收卷中'}</span>
+                  <span class="text-muted" style="font-size:0.76rem;">截止 ${escapeHtml(a.dueDate)}</span>
+                </div>
+                <div style="font-weight:800;color:var(--indigo-900);margin:5px 0 2px;font-size:0.95rem;">${escapeHtml(a.title)}</div>
+                <div class="text-muted" style="font-size:0.78rem;">對象：${escapeHtml(targetLabel(a))} ｜ 已交 <strong>${st.submitted} / ${st.total}</strong></div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        ${selectedAsn && rosterData ? `
+          <div class="card-subtle">
+            <div class="flex-between mb-2" style="align-items:flex-start;">
+              <div>
+                <div class="flex-gap" style="gap:6px;">
+                  <strong class="text-serif" style="font-size:1.18rem;color:var(--indigo-900);">📑 ${escapeHtml(selectedAsn.title)}</strong>
+                  <span class="badge ${selectedAsn.status === 'closed' ? 'badge-muted' : 'badge-jade'}">${selectedAsn.status === 'closed' ? '🔒 已停止收卷' : '🟢 開放收卷中'}</span>
+                  ${selectedAsn.pastOnly ? `<span class="badge-dse-past">🏛️ 歷屆真題</span>` : ''}
+                </div>
+                <div class="text-muted mt-1" style="font-size:0.84rem;">
+                  範圍：${escapeHtml(selectedAsn.passageTitle)} ・ ${escapeHtml(selectedAsn.modeTitle)}${selectedAsn.questionCount ? `（${selectedAsn.questionCount} 題）` : ''} ｜ 對象：${escapeHtml(targetLabel(selectedAsn))} ｜ 期限：${escapeHtml(selectedAsn.startDate || '-')} 至 <strong>${escapeHtml(selectedAsn.dueDate)}</strong> ｜ 發布：${escapeHtml(selectedAsn.createdBy || '老師')}
+                </div>
+              </div>
+              <div class="flex-gap" style="gap:6px;">
+                <button type="button" class="btn btn-jade btn-sm" id="btnExportAsnCsv">📥 匯出本卷成績 CSV（Excel）</button>
+                <button type="button" class="btn btn-gold btn-sm" id="btnCopyAsnMissing">📋 複製未交名單（${rosterData.summary.missing}）</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnToggleAsnStatus" data-aid="${escapeHtml(selectedAsn.id)}" data-next="${selectedAsn.status === 'closed' ? 'active' : 'closed'}">
+                  ${selectedAsn.status === 'closed' ? '🔓 重新開放收卷' : '🔒 關閉收卷'}
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnDeleteAsn" data-aid="${escapeHtml(selectedAsn.id)}" style="color:#b91c1c;border-color:#fca5a5;">🗑️ 刪除</button>
+              </div>
+            </div>
+
+            <div class="grid-4 mb-3">
+              <div class="card-subtle" style="background:#fff;">
+                <div class="text-muted">應交人數</div>
+                <div class="text-serif" style="font-size:1.35rem;font-weight:900;color:var(--indigo-900);">${rosterData.summary.total} 人</div>
+              </div>
+              <div class="card-subtle" style="background:#fff;">
+                <div class="text-muted">✅ 已完成（準時／逾期）</div>
+                <div class="text-serif" style="font-size:1.35rem;font-weight:900;color:var(--jade);">${rosterData.summary.submitted} 人 <span style="font-size:0.82rem;font-weight:600;color:var(--ink-secondary);">(${rosterData.summary.onTime} 準時 / ${rosterData.summary.late} 逾期)</span></div>
+              </div>
+              <div class="card-subtle" style="background:#fff;">
+                <div class="text-muted">❌ 尚未完成</div>
+                <div class="text-serif" style="font-size:1.35rem;font-weight:900;color:#b91c1c;">${rosterData.summary.missing} 人</div>
+              </div>
+              <div class="card-subtle" style="background:#fff;">
+                <div class="text-muted">📊 已交平均準確率</div>
+                <div class="text-serif" style="font-size:1.35rem;font-weight:900;color:var(--gold);">${rosterData.summary.avgAcc}%</div>
+              </div>
+            </div>
+
+            <div class="flex-between mb-2">
+              <div class="flex-gap" style="gap:8px;">
+                <select class="select" id="asnFltClass" style="width:auto;padding:6px 10px;">
+                  <option value="ALL">全部目標班別</option>
+                  ${classSet.map((c) => `<option value="${escapeHtml(c)}" ${state.asnFilterClass === c ? 'selected' : ''}>${escapeHtml(c)} 班</option>`).join('')}
+                </select>
+                <select class="select" id="asnFltStatus" style="width:auto;padding:6px 10px;">
+                  <option value="ALL" ${state.asnFilterStatus === 'ALL' ? 'selected' : ''}>全部狀態（${rosterData.rows.length}）</option>
+                  <option value="on_time" ${state.asnFilterStatus === 'on_time' ? 'selected' : ''}>✅ 準時完成（${rosterData.summary.onTime}）</option>
+                  <option value="late" ${state.asnFilterStatus === 'late' ? 'selected' : ''}>⏰ 逾期完成（${rosterData.summary.late}）</option>
+                  <option value="missing" ${state.asnFilterStatus === 'missing' ? 'selected' : ''}>❌ 未完成（${rosterData.summary.missing}）</option>
+                </select>
+              </div>
+              <span class="text-muted" style="font-size:0.82rem;">計分方式：<strong>${selectedAsn.scoringRule === 'first' ? '採計首次成績' : '採計最高成績'}</strong> ｜ 按班別與班號排序</span>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>班別(號)</th><th>學生全名</th><th>完成狀態</th><th>作答次數</th><th>採計得分</th><th>準確率</th><th>用時</th><th>提交時間</th></tr>
+                </thead>
+                <tbody>
+                  ${filteredRosterRows.length ? filteredRosterRows.map((row) => `
+                    <tr>
+                      <td>${escapeHtml(row.student.className || '-')}(${escapeHtml(row.student.classNo || '-')})</td>
+                      <td><strong>${escapeHtml(row.student.fullName)}</strong></td>
+                      <td>
+                        ${row.status === 'on_time'
+                          ? `<span class="badge badge-jade">✅ 準時完成</span>`
+                          : row.status === 'late'
+                            ? `<span class="badge badge-gold">⏰ 逾期完成</span>`
+                            : `<span class="badge badge-crimson">❌ 未完成</span>`
+                        }
+                      </td>
+                      <td>${row.attempts || 0}</td>
+                      <td><strong>${row.score !== null ? `${row.score} / ${row.maxScore}` : '-'}</strong></td>
+                      <td>${row.accuracy !== null ? `${row.accuracy}%` : '-'}</td>
+                      <td>${row.durationSec !== null ? formatDuration(row.durationSec) : '-'}</td>
+                      <td>${row.submittedAt ? escapeHtml(new Date(row.submittedAt).toLocaleString('zh-HK')) : '<span class="text-muted">尚未提交</span>'}</td>
+                    </tr>
+                  `).join('') : `<tr><td colspan="8" class="text-muted" style="text-align:center;padding:18px;">目前篩選條件下沒有符合的學生。</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ''}
+      `}
+    `;
+  }
+
+  function bindTeacherAssignmentsEvents(root, rerender) {
+    const toggleCreateBtn = document.getElementById('btnToggleCreateAsn');
+    if (toggleCreateBtn) {
+      toggleCreateBtn.onclick = () => {
+        state.asnShowCreateForm = !state.asnShowCreateForm;
+        rerender();
+      };
+    }
+    const targetSel = document.getElementById('asnTargetType');
+    if (targetSel) {
+      targetSel.onchange = (e) => {
+        state.asnDraftTargetType = e.target.value;
+        state.asnShowCreateForm = true;
+        rerender();
+      };
+    }
+    const draftStuCls = document.getElementById('asnDraftStuClsFlt');
+    if (draftStuCls) {
+      draftStuCls.onchange = (e) => {
+        state.asnDraftStuClassFilter = e.target.value;
+        state.asnShowCreateForm = true;
+        rerender();
+      };
+    }
+    const selAllStuBtn = document.getElementById('btnAsnSelectVisibleStu');
+    if (selAllStuBtn) {
+      selAllStuBtn.onclick = () => {
+        const boxes = Array.from(root.querySelectorAll('.asn-stu-chk'));
+        const allChecked = boxes.length > 0 && boxes.every((b) => b.checked);
+        boxes.forEach((b) => { b.checked = !allChecked; });
+      };
+    }
+    const createBtn = document.getElementById('btnCreateAssignment');
+    if (createBtn) {
+      createBtn.onclick = async () => {
+        const title = (document.getElementById('asnTitle').value || '').trim();
+        const targetType = document.getElementById('asnTargetType').value;
+        const targetClasses = Array.from(root.querySelectorAll('.asn-cls-chk:checked')).map((el) => el.value);
+        const targetStudentIds = Array.from(root.querySelectorAll('.asn-stu-chk:checked')).map((el) => el.value);
+        const passageSel = document.getElementById('asnPassageId');
+        const modeSel = document.getElementById('asnModeId');
+        const passageId = passageSel.value;
+        const passageTitle = passageSel.options[passageSel.selectedIndex] ? passageSel.options[passageSel.selectedIndex].textContent : passageId;
+        const modeId = modeSel.value;
+        const modeTitle = modeSel.options[modeSel.selectedIndex] ? modeSel.options[modeSel.selectedIndex].textContent : modeId;
+        const questionCount = Number(document.getElementById('asnQCount').value || 0);
+        const startDate = document.getElementById('asnStartDate').value;
+        const dueDate = document.getElementById('asnDueDate').value;
+        const maxAttempts = Number(document.getElementById('asnMaxAttempts').value || 0);
+        const scoringRule = document.getElementById('asnScoringRule').value;
+        const pastOnly = Boolean(document.getElementById('asnPastOnly').checked);
+
+        if (!title) { toast('請輸入測驗試卷名稱！'); document.getElementById('asnTitle').focus(); return; }
+        if (!dueDate) { toast('請選擇截止日期！'); return; }
+        if (targetType === 'class' && !targetClasses.length) { toast('請至少勾選一個目標班別！'); return; }
+        if (targetType === 'student' && !targetStudentIds.length) { toast('請至少勾選一位目標學生！'); return; }
+
+        createBtn.disabled = true;
+        createBtn.textContent = '⏳ 正在派發測驗……';
+        const res = await QXF.Storage.createAssignment({
+          title, targetType, targetClasses, targetStudentIds,
+          passageId, passageTitle, modeId, modeTitle,
+          questionCount, startDate, dueDate, maxAttempts, scoringRule, pastOnly
+        });
+        createBtn.disabled = false;
+        createBtn.textContent = '🚀 立即派發測驗';
+        if (!res || !res.ok) {
+          toast((res && res.error) || '派發測驗失敗，請檢查雲端後端是否已更新。');
+          return;
+        }
+        state.asnSelectedId = res.assignment.id;
+        state.asnShowCreateForm = false;
+        state.asnFilterClass = 'ALL';
+        state.asnFilterStatus = 'ALL';
+        toast(`🚀 已成功派發測驗「${res.assignment.title}」！`);
+        rerender();
+      };
+    }
+
+    root.querySelectorAll('[data-pick-asn]').forEach((btn) => {
+      btn.onclick = () => {
+        state.asnSelectedId = btn.dataset.pickAsn;
+        state.asnFilterClass = 'ALL';
+        state.asnFilterStatus = 'ALL';
+        rerender();
+      };
+    });
+
+    const fltCls = document.getElementById('asnFltClass');
+    if (fltCls) fltCls.onchange = (e) => { state.asnFilterClass = e.target.value; rerender(); };
+    const fltSt = document.getElementById('asnFltStatus');
+    if (fltSt) fltSt.onchange = (e) => { state.asnFilterStatus = e.target.value; rerender(); };
+
+    const expBtn = document.getElementById('btnExportAsnCsv');
+    if (expBtn) {
+      expBtn.onclick = () => {
+        const asn = QXF.Storage.getAssignments().find((a) => a.id === state.asnSelectedId);
+        if (!asn) return;
+        const data = QXF.Storage.computeAssignmentRoster(asn, state.asnFilterClass);
+        const rows = data.rows.filter((r) => state.asnFilterStatus === 'ALL' || r.status === state.asnFilterStatus);
+        const clsTag = state.asnFilterClass !== 'ALL' ? `_${state.asnFilterClass}班` : '';
+        const safeName = (asn.title || '測驗成績').replace(/[\\/:*?"<>|]/g, '_');
+        downloadFile(`${safeName}${clsTag}_${getDefaultHkDateOffset(0)}.csv`, QXF.Storage.exportAssignmentCsv(asn, rows), 'text/csv;charset=utf-8;');
+        toast(`📥 已匯出「${asn.title}」成績表 CSV（共 ${rows.length} 人）！`);
+      };
+    }
+
+    const copyBtn = document.getElementById('btnCopyAsnMissing');
+    if (copyBtn) {
+      copyBtn.onclick = async () => {
+        const asn = QXF.Storage.getAssignments().find((a) => a.id === state.asnSelectedId);
+        if (!asn) return;
+        const data = QXF.Storage.computeAssignmentRoster(asn, state.asnFilterClass);
+        const missing = data.rows.filter((r) => r.status === 'missing');
+        if (!missing.length) { toast('🎉 太棒了！全部目標學生已完成本項測驗！'); return; }
+        const text = `【未交測驗名單｜${asn.title}（截止：${asn.dueDate}）】\n` + missing.map((r) => `${r.student.className}(${r.student.classNo}) ${r.student.fullName}`).join('\n');
+        try {
+          await navigator.clipboard.writeText(text);
+          toast(`📋 已複製 ${missing.length} 位未交同學名單至剪貼簿！`);
+        } catch (e) {
+          openModal('📋 未交名單（請複製）', `<textarea class="textarea" style="min-height:180px;">${escapeHtml(text)}</textarea>`);
+        }
+      };
+    }
+
+    const togStBtn = document.getElementById('btnToggleAsnStatus');
+    if (togStBtn) {
+      togStBtn.onclick = async () => {
+        togStBtn.disabled = true;
+        const res = await QXF.Storage.toggleAssignmentStatus(togStBtn.dataset.aid, togStBtn.dataset.next);
+        if (res && res.ok) {
+          toast(res.status === 'closed' ? '🔒 已關閉本次測驗收卷。' : '🔓 已重新開放收卷！');
+          rerender();
+        } else {
+          togStBtn.disabled = false;
+          toast((res && res.error) || '更新狀態失敗。');
+        }
+      };
+    }
+
+    const delBtn = document.getElementById('btnDeleteAsn');
+    if (delBtn) {
+      delBtn.onclick = async () => {
+        if (!confirm('確定要刪除此測驗任務嗎？（學生已提交的練習紀錄仍會保留在「學習紀錄」中）')) return;
+        delBtn.disabled = true;
+        const res = await QXF.Storage.deleteAssignment(delBtn.dataset.aid);
+        if (res && res.ok) {
+          state.asnSelectedId = '';
+          toast('🗑️ 已刪除該測驗任務。');
+          rerender();
+        } else {
+          delBtn.disabled = false;
+          toast((res && res.error) || '刪除失敗。');
+        }
+      };
+    }
   }
 
   // =========================================================================
@@ -5020,7 +5636,7 @@
     `;
   }
 
-  function bindFilterEvents(root, rerender, isSuperAdmin) {
+  function bindFilterEvents(root, rerender, isSuperAdmin, filteredRecords) {
     const fc = document.getElementById('fltClass');
     const fs = document.getElementById('fltStudent');
     const fp = document.getElementById('fltPassage');
@@ -5049,6 +5665,14 @@
       resetBtn.onclick = () => {
         state.filters = { className: 'ALL', studentId: 'ALL', passageId: 'ALL', keyword: '' };
         rerender();
+      };
+    }
+    const csvBtn = document.getElementById('btnExportCsv');
+    if (csvBtn) {
+      csvBtn.onclick = () => {
+        const clsTag = state.filters.className !== 'ALL' ? `_${state.filters.className}班` : '';
+        downloadFile(`強攻十二篇_成績報告${clsTag}_${getDefaultHkDateOffset(0)}.csv`, QXF.Storage.exportRecordsCsv(filteredRecords || []), 'text/csv;charset=utf-8;');
+        toast(`📥 已匯出目前篩選成績 CSV（共 ${(filteredRecords || []).length} 筆，Excel 適用）！`);
       };
     }
 
@@ -5135,11 +5759,6 @@
   }
 
   function bindAdminActions(root, filteredRecords) {
-    const csvBtn = document.getElementById('btnExportCsv');
-    if (csvBtn) csvBtn.onclick = () => {
-      downloadFile(`強攻十二篇_成績報告_${new Date().toISOString().slice(0, 10)}.csv`, QXF.Storage.exportRecordsCsv(filteredRecords), 'text/csv;charset=utf-8;');
-      toast('已匯出 CSV（Google Sheet / Excel 適用）！');
-    };
     const txtBtn = document.getElementById('btnExportTxt');
     if (txtBtn) txtBtn.onclick = () => {
       downloadFile(`強攻十二篇_成績報告_${new Date().toISOString().slice(0, 10)}.txt`, QXF.Storage.exportRecordsTxt(filteredRecords), 'text/plain;charset=utf-8;');

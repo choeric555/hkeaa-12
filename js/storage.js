@@ -107,6 +107,7 @@
     expiresAt: 0,
     user: null,
     myRecords: [],
+    myAssignments: [],
     blitzTodayCount: 0,
     bankLoaded: false,
     loadedPassages: {},
@@ -124,7 +125,8 @@
     adminData: {
       students: [],
       teachers: [],
-      records: []
+      records: [],
+      assignments: []
     }
   };
 
@@ -222,10 +224,11 @@
       mem.expiresAt = 0;
       mem.user = null;
       mem.myRecords = [];
+      mem.myAssignments = [];
       mem.blitzTodayCount = 0;
       mem.bankLoaded = false;
       mem.loadedPassages = {};
-      mem.adminData = { students: [], teachers: [], records: [] };
+      mem.adminData = { students: [], teachers: [], records: [], assignments: [] };
       // 還原為訪客示範題庫，從記憶體徹底移除完整題庫
       if (QXF.DEMO_DATA) {
         QXF.DATA = JSON.parse(JSON.stringify(QXF.DEMO_DATA));
@@ -362,6 +365,7 @@
       mem.expiresAt = Number(res.expiresAt || (Date.now() + 21600 * 1000));
       mem.user = res.user;
       mem.myRecords = Array.isArray(res.myRecords) ? res.myRecords : [];
+      mem.myAssignments = Array.isArray(res.myAssignments) ? res.myAssignments : [];
       mem.blitzTodayCount = Number(res.blitzTodayCount || 0);
       mem.loadedPassages = {};
       mem.bankLoaded = false;
@@ -376,6 +380,7 @@
       mem.expiresAt = Number(res.expiresAt || (Date.now() + 21600 * 1000));
       mem.user = res.user;
       mem.myRecords = Array.isArray(res.myRecords) ? res.myRecords : [];
+      mem.myAssignments = Array.isArray(res.myAssignments) ? res.myAssignments : [];
       mem.blitzTodayCount = Number(res.blitzTodayCount || 0);
       mem.loadedPassages = {};
       mem.bankLoaded = false;
@@ -456,13 +461,31 @@
     async addRecord(rec) {
       if (!rec || rec.role === 'guest') return { ok: false, guest: true };
       if (!this.isTokenValid()) return { ok: false, authExpired: true, error: '登入階段已逾時，請重新登入。' };
-      const res = await apiPost('addRecord', rec);
+      let res = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        res = await apiPost('addRecord', rec);
+        if (res && (res.ok || res.authExpired)) break;
+        if (attempt < 2) await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+      }
       if (res && res.ok && res.record) {
         mem.myRecords.unshift(res.record);
         if (typeof res.blitzTodayCount === 'number') {
           mem.blitzTodayCount = res.blitzTodayCount;
         }
         this.fetchPublicLeaderboards();
+      }
+      return res;
+    },
+
+    getMyAssignments() {
+      return (mem.myAssignments || []).slice();
+    },
+
+    async refreshMyAssignments() {
+      if (!this.isTokenValid() || !mem.user || mem.user.role !== 'student') return { ok: false };
+      const res = await apiPost('getMyAssignments', {});
+      if (res && res.ok && Array.isArray(res.assignments)) {
+        mem.myAssignments = res.assignments;
       }
       return res;
     },
@@ -500,6 +523,157 @@
 
     getRecords() {
       return mem.adminData.records || [];
+    },
+
+    getAssignments() {
+      return mem.adminData.assignments || [];
+    },
+
+    async createAssignment(payload) {
+      const res = await apiPost('createAssignment', payload);
+      if (res && res.ok && res.assignment) {
+        mem.adminData.assignments = [res.assignment].concat(mem.adminData.assignments || []);
+      }
+      return res;
+    },
+
+    async toggleAssignmentStatus(id, status) {
+      const res = await apiPost('toggleAssignmentStatus', { id, status });
+      if (res && res.ok) {
+        const hit = (mem.adminData.assignments || []).find((a) => a.id === id);
+        if (hit) hit.status = res.status;
+      }
+      return res;
+    },
+
+    async deleteAssignment(id) {
+      const res = await apiPost('deleteAssignment', { id });
+      if (res && res.ok) {
+        mem.adminData.assignments = (mem.adminData.assignments || []).filter((a) => a.id !== id);
+      }
+      return res;
+    },
+
+    computeAssignmentRoster(assignment, filterClass) {
+      if (!assignment) return { rows: [], summary: { total: 0, submitted: 0, onTime: 0, late: 0, missing: 0, avgAcc: 0 } };
+      const students = mem.adminData.students || [];
+      const records = (mem.adminData.records || []).filter((r) => r && r.assignmentId === assignment.id);
+      const clsFilter = normalizeStr(filterClass || 'ALL').toUpperCase();
+
+      const targetStudents = students.filter((s) => {
+        const sCls = normalizeStr(s.className).toUpperCase();
+        if (clsFilter && clsFilter !== 'ALL' && sCls !== clsFilter) return false;
+        if (assignment.targetType === 'all') return true;
+        if (assignment.targetType === 'class') return (assignment.targetClasses || []).includes(sCls);
+        if (assignment.targetType === 'student') {
+          const sKey = this.getStudentKey(s);
+          return (assignment.targetStudentIds || []).includes(s.id) || (assignment.targetStudentIds || []).includes(sKey);
+        }
+        return false;
+      }).sort((a, b) => {
+        const cCmp = String(a.className || '').localeCompare(String(b.className || ''), 'en');
+        if (cCmp !== 0) return cCmp;
+        return (parseInt(a.classNo, 10) || 999) - (parseInt(b.classNo, 10) || 999);
+      });
+
+      const toHkDate = (iso) => {
+        if (!iso) return '';
+        if (QXF.Honors && QXF.Honors.getHkDateStr) return QXF.Honors.getHkDateStr(iso);
+        return String(iso).slice(0, 10);
+      };
+
+      let submitted = 0;
+      let onTime = 0;
+      let late = 0;
+      let missing = 0;
+      let accSum = 0;
+
+      const rows = targetStudents.map((s) => {
+        const sKey = this.getStudentKey(s);
+        const myRecs = records
+          .filter((r) => (s.id && r.studentId === s.id) || this.getStudentKey(r) === sKey)
+          .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+
+        if (!myRecs.length) {
+          missing += 1;
+          return {
+            student: s,
+            status: 'missing',
+            statusLabel: '未完成',
+            attempts: 0,
+            score: null,
+            maxScore: null,
+            accuracy: null,
+            durationSec: null,
+            submittedAt: ''
+          };
+        }
+
+        submitted += 1;
+        let chosen = myRecs[0];
+        if (assignment.scoringRule !== 'first') {
+          myRecs.forEach((r) => {
+            if (Number(r.score || 0) > Number(chosen.score || 0) || (Number(r.score || 0) === Number(chosen.score || 0) && Number(r.accuracy || 0) > Number(chosen.accuracy || 0))) {
+              chosen = r;
+            }
+          });
+        }
+        const firstDate = toHkDate(myRecs[0].timestamp);
+        const isLate = Boolean(assignment.dueDate && firstDate && firstDate > assignment.dueDate);
+        if (isLate) late += 1;
+        else onTime += 1;
+        accSum += Number(chosen.accuracy || 0);
+
+        return {
+          student: s,
+          status: isLate ? 'late' : 'on_time',
+          statusLabel: isLate ? '逾期完成' : '準時完成',
+          attempts: myRecs.length,
+          score: chosen.score,
+          maxScore: chosen.maxScore,
+          accuracy: chosen.accuracy,
+          durationSec: chosen.durationSec,
+          submittedAt: chosen.timestamp,
+          recordId: chosen.id
+        };
+      });
+
+      return {
+        rows,
+        summary: {
+          total: targetStudents.length,
+          submitted,
+          onTime,
+          late,
+          missing,
+          avgAcc: submitted ? Math.round(accSum / submitted) : 0
+        }
+      };
+    },
+
+    exportAssignmentCsv(assignment, rosterRows) {
+      const header = ['試卷名稱', '篇章範圍', '測驗模式', '截止日期', '就讀年份', '班別', '班號', '學生全名', '完成狀態', '作答次數', '採計得分', '滿分', '準確率(%)', '用時(秒)', '提交時間'];
+      const rows = (rosterRows || []).map((row) => [
+        assignment.title || '',
+        assignment.passageTitle || '',
+        assignment.modeTitle || '',
+        assignment.dueDate || '',
+        row.student.year || '',
+        row.student.className || '',
+        row.student.classNo || '',
+        row.student.fullName || '',
+        row.statusLabel || '',
+        row.attempts || 0,
+        row.score !== null && row.score !== undefined ? row.score : '',
+        row.maxScore !== null && row.maxScore !== undefined ? row.maxScore : '',
+        row.accuracy !== null && row.accuracy !== undefined ? row.accuracy : '',
+        row.durationSec !== null && row.durationSec !== undefined ? row.durationSec : '',
+        row.submittedAt ? new Date(row.submittedAt).toLocaleString('zh-HK') : ''
+      ]);
+      const csv = [header, ...rows]
+        .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+        .join('\r\n');
+      return '\uFEFF' + csv;
     },
 
     // ---- 老師／超級管理員專屬：實名「龍門金榜＆爭霸」計算（直接基於已授權的實名名單與紀錄，絕不影響公開匿名榜） ----
@@ -894,7 +1068,8 @@
         mem.adminData = {
           students: Array.isArray(res.students) ? res.students : [],
           teachers: Array.isArray(res.teachers) ? res.teachers : [],
-          records: Array.isArray(res.records) ? res.records : []
+          records: Array.isArray(res.records) ? res.records : [],
+          assignments: Array.isArray(res.assignments) ? res.assignments : []
         };
         return {
           ok: true,
