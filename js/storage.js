@@ -117,7 +117,7 @@
     },
     leaderboards: {
       weekStart: '',
-      scopes: { all: [], weekly: [], blitz: [], exam: [], yueyang: [], lunyu: [], quanxue: [], lianpo: [], chushi: [], shishuo: [], xishan: [], liuguo: [] },
+      scopes: { all: [], weekly: [], blitz: [], exam: [], yueyang: [], lunyu: [], quanxue: [], xiaoyao: [], lianpo: [], chushi: [], shishuo: [], xishan: [], liuguo: [], yuwo: [] },
       improvement: [],
       streak: [],
       classRankings: []
@@ -127,7 +127,8 @@
       teachers: [],
       records: [],
       assignments: []
-    }
+    },
+    adminLastSyncedAt: 0
   };
 
   function normalizeStr(s) {
@@ -229,6 +230,7 @@
       mem.bankLoaded = false;
       mem.loadedPassages = {};
       mem.adminData = { students: [], teachers: [], records: [], assignments: [] };
+      mem.adminLastSyncedAt = 0;
       // 還原為訪客示範題庫，從記憶體徹底移除完整題庫
       if (QXF.DEMO_DATA) {
         QXF.DATA = JSON.parse(JSON.stringify(QXF.DEMO_DATA));
@@ -254,7 +256,7 @@
       if (res && res.ok && res.scopes) {
         mem.leaderboards = {
           weekStart: res.weekStart || '',
-          scopes: res.scopes || { all: [], weekly: [], blitz: [], exam: [], yueyang: [], lunyu: [], quanxue: [], lianpo: [], chushi: [], shishuo: [], xishan: [], liuguo: [] },
+          scopes: res.scopes || { all: [], weekly: [], blitz: [], exam: [], yueyang: [], lunyu: [], quanxue: [], xiaoyao: [], lianpo: [], chushi: [], shishuo: [], xishan: [], liuguo: [], yuwo: [] },
           improvement: Array.isArray(res.improvement) ? res.improvement : [],
           streak: Array.isArray(res.streak) ? res.streak : [],
           classRankings: Array.isArray(res.classRankings) ? res.classRankings : []
@@ -907,11 +909,13 @@
           yueyang: buildScopeList('yueyang'),
           lunyu: buildScopeList('lunyu'),
           quanxue: buildScopeList('quanxue'),
+          xiaoyao: buildScopeList('xiaoyao'),
           lianpo: buildScopeList('lianpo'),
           chushi: buildScopeList('chushi'),
           shishuo: buildScopeList('shishuo'),
           xishan: buildScopeList('xishan'),
-          liuguo: buildScopeList('liuguo')
+          liuguo: buildScopeList('liuguo'),
+          yuwo: buildScopeList('yuwo')
         },
         improvement,
         streak,
@@ -1066,6 +1070,10 @@
       };
     },
 
+    getAdminLastSyncedAt() {
+      return Number(mem.adminLastSyncedAt || 0);
+    },
+
     async refreshAdminData() {
       if (!this.isTokenValid()) return { ok: false, error: '登入階段已過期，請重新登入。' };
       const res = await apiPost('adminBootstrap', {});
@@ -1076,12 +1084,16 @@
           records: Array.isArray(res.records) ? res.records : [],
           assignments: Array.isArray(res.assignments) ? res.assignments : []
         };
+        mem.adminLastSyncedAt = Date.now();
+        this.fetchPublicLeaderboards();
         return {
           ok: true,
+          syncedAt: mem.adminLastSyncedAt,
           count: {
             students: mem.adminData.students.length,
             teachers: mem.adminData.teachers.length,
-            records: mem.adminData.records.length
+            records: mem.adminData.records.length,
+            assignments: mem.adminData.assignments.length
           }
         };
       }

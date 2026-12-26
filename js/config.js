@@ -46,7 +46,16 @@
         badge: '已開放練習',
         summary: '荀子開篇立論「學不可以已」，透過青藍冰水、輮木為輪、假輿馬舟楫、騏驥駑馬與螾蟹對比等博喻，闡述學習的意義、善假於物的作用及累積、不舍、專一的態度。'
       },
-      { id: 'xiaoyao', order: 4, title: '《逍遙遊》（節錄）', author: '莊子', dynasty: '戰國', active: false, badge: '建構中' },
+      {
+        id: 'xiaoyao',
+        order: 4,
+        title: '《逍遙遊》（節錄）',
+        author: '莊子',
+        dynasty: '戰國',
+        active: true,
+        badge: '已開放練習',
+        summary: '藉惠施與莊子圍繞「大瓠」「不龜手之藥」及「大樗」「狸狌」「斄牛」的兩段對話，由「善於用大」昇華至「無用之用」，闡明打破世俗成見、保身全性以達精神逍遙。'
+      },
       {
         id: 'lianpo',
         order: 5,
@@ -99,7 +108,16 @@
       },
       { id: 'tangshi', order: 10, title: '《唐詩三首》', author: '王維・李白・杜甫', dynasty: '唐', active: false, badge: '建構中' },
       { id: 'cisan', order: 11, title: '《詞三首》', author: '蘇軾・李清照・辛棄疾', dynasty: '宋', active: false, badge: '建構中' },
-      { id: 'yuwo', order: 12, title: '《魚我所欲也》', author: '孟子', dynasty: '戰國', active: false, badge: '建構中' }
+      {
+        id: 'yuwo',
+        order: 12,
+        title: '《魚我所欲也》',
+        author: '孟子',
+        dynasty: '戰國',
+        active: true,
+        badge: '已開放練習',
+        summary: '節錄自《孟子・告子上》，以「魚與熊掌不可得兼」設喻，正反論證「舍生而取義」乃人人本具之羞惡「本心」，並對比簞食豆羹與萬鍾厚祿，痛斥見利忘義、失其本心。'
+      }
     ],
     // 子篇拆分設定（《論仁論孝論君子》拆為三則；將來《唐詩三首》與《詞三首》開放後亦會自動拆為三首獨立選項）
     PASSAGE_SUBTOPICS: {
