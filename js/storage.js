@@ -327,13 +327,14 @@
         return { ok: true, demo: true };
       }
       const activeIds = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active).map((p) => p.id);
-      const missing = activeIds.filter((pid) => !mem.loadedPassages[pid] || !QXF.DATA || !QXF.DATA[pid]);
+      const wantIds = activeIds.concat(['cross-past']);
+      const missing = wantIds.filter((pid) => !mem.loadedPassages[pid] || !QXF.DATA || !QXF.DATA[pid]);
       if (!missing.length) {
         mem.bankLoaded = true;
         if (QXF.applyStudyEnrich) QXF.applyStudyEnrich();
         return { ok: true, cached: true };
       }
-      if (missing.length === 1) {
+      if (missing.length === 1 && missing[0] !== 'cross-past') {
         const singleRes = await this.ensurePassageLoaded(missing[0]);
         if (singleRes && singleRes.ok) mem.bankLoaded = true;
         return singleRes;

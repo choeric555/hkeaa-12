@@ -54,6 +54,7 @@
     bankPassageId: 'yueyang',
     bankModeId: 'ALL',
     bankShowAnswers: true,
+    bankPastOnly: false,
     bankRevealedAns: new Set(),
     bankRevealedHint: new Set(),
     bankLoadingPid: '',
@@ -83,6 +84,31 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function renderPastPaperBadge(item) {
+    if (!item || !item.pastPaper) return '';
+    const refTitle = item.pastPaperRef ? `（${item.pastPaperRef}）` : '';
+    return `<span class="badge-dse-past" title="香港中學文憑考試歷屆真題${escapeHtml(refTitle)}">🏛️ 歷屆試題 ${escapeHtml(item.pastPaper)}</span>`;
+  }
+
+  function getPassagePastPaperQuestions(passage) {
+    if (!passage || !passage.questions) return [];
+    const seenIds = new Set();
+    const out = [];
+    MODE_META.forEach((m) => {
+      const list = passage.questions[m.id] || [];
+      list.forEach((q) => {
+        if (!q || !q.pastPaper) return;
+        // 專屬「歷屆 DSE 真題特訓」保留原汁原味考題，跳過由同題改編而成的選擇版以避免同一字詞重覆出現
+        if (q.pastPaperRef && String(q.pastPaperRef).includes('改編選擇')) return;
+        if (q.id && seenIds.has(q.id)) return;
+        if (q.id) seenIds.add(q.id);
+        out.push(Object.assign({}, q, { _modeId: m.id, _passageId: passage.id, _passageTitle: passage.title }));
+      });
+    });
+    // 按年份由新至舊排列（如 2026 → 2024 → ... → 2018）
+    return out.sort((a, b) => String(b.pastPaper || '').localeCompare(String(a.pastPaper || '')));
   }
 
   function formatDuration(sec) {
@@ -1540,6 +1566,7 @@
                   <div class="flex-gap">
                     <span class="badge badge-indigo">${escapeHtml(m.passageTitle)}</span>
                     <span class="badge badge-muted">${escapeHtml(m.modeTitle || m.modeId)}</span>
+                    ${renderPastPaperBadge(m)}
                   </div>
                   <span class="badge badge-crimson">曾錯 ${m.wrongCount || 1} 次</span>
                 </div>
@@ -1765,6 +1792,7 @@
     if (!passage) { navigate('passage-select', false); return; }
     const groups = ['一、詞解', '二、句譯', '三、內容分析或整理', '四、實戰挑戰'];
     const drawMode = QXF.Storage.getQuizDrawMode();
+    const pastPaperList = getPassagePastPaperQuestions(passage);
 
     root.innerHTML = `
       <div class="card mb-3" style="border-top:5px solid var(--indigo);">
@@ -1777,6 +1805,7 @@
           <div class="flex-gap">
             <button type="button" class="btn btn-gold" id="btnOpenStudyTool">📚 六合一精讀翻卡與短長答溫習</button>
             <button type="button" class="btn btn-jade" id="btnOpenReciteTool">🎙️ 原文背誦／默寫特訓（${(passage.recitations || []).length} 題）</button>
+            ${pastPaperList.length > 0 ? `<button type="button" class="btn btn-dse-past" id="btnOpenPastPaperDrill">🏛️ 歷屆 DSE 真題特訓（${pastPaperList.length} 題）</button>` : ''}
           </div>
         </div>
 
@@ -1799,7 +1828,9 @@
             <h3 class="text-serif mb-2" style="color:var(--indigo-900);font-size:1.1rem;">${escapeHtml(grp)}</h3>
             <div class="grid-3">
               ${items.map((m) => {
-                const count = (passage.questions[m.id] || []).length;
+                const qArr = passage.questions[m.id] || [];
+                const count = qArr.length;
+                const pastInMode = qArr.filter((q) => Boolean(q && q.pastPaper)).length;
                 const lim = SMART_DRAW_LIMITS[m.id] || 0;
                 const willDraw = drawMode === 'smart' && lim > 0 && count > lim ? lim : count;
                 const countLabel = drawMode === 'smart' && lim > 0 && count > lim
@@ -1809,7 +1840,10 @@
                   <button type="button" class="mode-card start-mode-btn" data-mode="${escapeHtml(m.id)}">
                     <div class="flex-between">
                       <span style="font-size:1.45rem;">${m.icon}</span>
-                      <span class="badge badge-indigo">${countLabel}</span>
+                      <div class="flex-gap" style="gap:4px;">
+                        ${pastInMode > 0 ? `<span class="badge-dse-mini">🏛️ 歷屆 ${pastInMode} 題</span>` : ''}
+                        <span class="badge badge-indigo">${countLabel}</span>
+                      </div>
                     </div>
                     <div class="mode-title">${escapeHtml(m.title)}</div>
                     <div class="mode-sub">${escapeHtml(m.desc)}</div>
@@ -1839,6 +1873,21 @@
     const recBtn = document.getElementById('btnOpenReciteTool');
     if (recBtn) {
       recBtn.onclick = () => navigate('recite-hub');
+    }
+    const pastBtn = document.getElementById('btnOpenPastPaperDrill');
+    if (pastBtn) {
+      pastBtn.onclick = () => {
+        const list = getPassagePastPaperQuestions(passage).map((q) => randomizeSingleQuestion(q));
+        if (!list.length) { toast('本篇暫未收錄歷屆 DSE 真題。'); return; }
+        launchQuizWithList({
+          passageId: passage.id,
+          passageTitle: passage.title,
+          modeId: 'past-paper',
+          modeTitle: '🏛️ 歷屆 DSE 真題特訓（1.2× 積分）',
+          questions: list,
+          xpMultiplier: 1.2
+        });
+      };
     }
     document.querySelectorAll('.start-mode-btn').forEach((btn) => {
       btn.onclick = () => startQuizSession(passage.id, btn.dataset.mode);
@@ -1870,7 +1919,11 @@
       .map((c) => ({ c, cardId: `c_${c.id}`, mastered: masteredSet.has(`c_${c.id}`) }))
       .filter((x) => (state.contentFcCat === 'ALL' || x.c.category === state.contentFcCat) && (state.fcFilter !== 'unmastered' || !x.mastered));
 
-    const visibleQa = qaGuide.filter((q) => state.qaKindFilter === 'all' || q.kind === state.qaKindFilter);
+    const pastQaCount = qaGuide.filter((q) => Boolean(q && q.pastPaper)).length;
+    const visibleQa = qaGuide.filter((q) => {
+      if (state.qaKindFilter === 'past') return Boolean(q && q.pastPaper);
+      return state.qaKindFilter === 'all' || q.kind === state.qaKindFilter;
+    });
     const isTeacherUser = state.user && (state.user.role === 'admin' || state.user.role === 'teacher');
 
     root.innerHTML = `
@@ -2013,6 +2066,7 @@
             <div class="flex-between mb-3">
               <div class="flex-gap" style="gap:6px;">
                 <button type="button" class="btn btn-sm ${state.qaKindFilter === 'all' ? 'btn-primary' : 'btn-outline'} btn-qa-filter" data-qaf="all">全部題目（${qaGuide.length}）</button>
+                ${pastQaCount > 0 ? `<button type="button" class="btn btn-sm ${state.qaKindFilter === 'past' ? 'btn-dse-past' : 'btn-outline'} btn-qa-filter" data-qaf="past">🏛️ 只看歷屆試題（${pastQaCount}）</button>` : ''}
                 <button type="button" class="btn btn-sm ${state.qaKindFilter === 'short' ? 'btn-primary' : 'btn-outline'} btn-qa-filter" data-qaf="short">💡 短答題（${qaGuide.filter((x) => x.kind === 'short').length}）</button>
                 <button type="button" class="btn btn-sm ${state.qaKindFilter === 'long' ? 'btn-primary' : 'btn-outline'} btn-qa-filter" data-qaf="long">🏆 長答題（${qaGuide.filter((x) => x.kind === 'long').length}）</button>
               </div>
@@ -2027,6 +2081,7 @@
                 <article class="qa-study-card mb-3">
                   <div class="flex-between mb-1">
                     <div class="flex-gap" style="gap:6px;">
+                      ${renderPastPaperBadge(qa)}
                       <span class="badge ${qa.kind === 'long' ? 'badge-gold' : 'badge-indigo'}">${qa.kind === 'long' ? '🏆 長答溫習' : '💡 短答溫習'}・${escapeHtml(qa.marks)}</span>
                       <span class="badge badge-muted">${escapeHtml(qa.tag)}</span>
                     </div>
@@ -2314,6 +2369,7 @@
     const yy = QXF.DATA.yueyang.questions;
     const ly = QXF.DATA.lunyu.questions;
     const lp = QXF.DATA.lianpo ? QXF.DATA.lianpo.questions : null;
+    const cp = QXF.DATA['cross-past'] && QXF.DATA['cross-past'].questions ? QXF.DATA['cross-past'].questions['analysis-mc'] : [];
     const pick = (arr, n, tag, pid) => shuffleArray(arr || []).slice(0, n).map((q) => {
       const rq = randomizeSingleQuestion(q, tag);
       if (pid && QXF.DATA[pid]) {
@@ -2323,16 +2379,18 @@
       return rq;
     });
 
+    const crossPastPicked = cp && cp.length ? pick(cp, 2, '🏛️ 跨篇歷屆真題', 'cross-past') : [];
     const combined = lp ? [
       ...pick(yy['vocab-mc'], 1, '🏯 《岳陽樓記》', 'yueyang'),
       ...pick(ly['vocab-mc'], 1, '📜 《論仁、論孝、論君子》', 'lunyu'),
       ...pick(lp['vocab-mc'], 1, '🛡️ 《廉頗藺相如列傳》', 'lianpo'),
       ...pick(yy['trans-mc'], 1, '🏯 《岳陽樓記》', 'yueyang'),
-      ...pick(ly['trans-mc'], 1, '📜 《論仁、論孝、論君子》', 'lunyu'),
-      ...pick(lp['trans-mc'], 1, '🛡️ 《廉頗藺相如列傳》', 'lianpo'),
+      ...pick(ly['trans-mc'], crossPastPicked.length >= 2 ? 0 : 1, '📜 《論仁、論孝、論君子》', 'lunyu'),
+      ...pick(lp['trans-mc'], crossPastPicked.length >= 1 ? 0 : 1, '🛡️ 《廉頗藺相如列傳》', 'lianpo'),
       ...pick(yy['analysis-mc'], 1, '🏯 《岳陽樓記》', 'yueyang'),
       ...pick(ly['analysis-mc'], 1, '📜 《論仁、論孝、論君子》', 'lunyu'),
       ...pick(lp['analysis-mc'], 1, '🛡️ 《廉頗藺相如列傳》', 'lianpo'),
+      ...crossPastPicked,
       ...pick(shuffleArray([
         ...(yy['analysis-fill'] || []).map((q) => Object.assign({}, q, { _t: '🏯 《岳陽樓記》', _passageId: 'yueyang', _passageTitle: QXF.DATA.yueyang.title })),
         ...(ly['short-answer'] || []).map((q) => Object.assign({}, q, { _t: '📜 《論仁、論孝、論君子》', _passageId: 'lunyu', _passageTitle: QXF.DATA.lunyu.title })),
@@ -2577,7 +2635,10 @@
 
       <div class="question-box">
         <div class="flex-between mb-1">
-          <span class="badge badge-indigo">${escapeHtml(q._passageTag || '十二篇精選')}</span>
+          <div class="flex-gap" style="gap:6px;">
+            <span class="badge badge-indigo">${escapeHtml(q._passageTag || '十二篇精選')}</span>
+            ${renderPastPaperBadge(q)}
+          </div>
           <div class="flex-gap">
             <span id="blitzLockPill" class="blitz-lock-pill ${bz.readLocked && !bz.penaltyLocked ? '' : 'hidden'}">👀 閱題鎖 0.8s…</span>
             ${bz.penaltyLocked ? `<span class="blitz-lock-pill penalty">⏳ 答錯懲罰鎖 2.5s（扣 3 秒・請先核對正解）</span>` : ''}
@@ -2641,6 +2702,7 @@
               passageTitle: q._passageTitle || '指定篇章',
               modeId: q._modeId || 'blitz-60',
               modeTitle: '60 秒極速強攻賽',
+              pastPaper: q.pastPaper || '',
               prompt: q.prompt,
               lastStudentDisplay: q.options[chosenIdx],
               modelDisplay: q.options[q.answerIndex]
@@ -2815,6 +2877,7 @@
         <div class="flex-between">
           <div class="flex-gap">
             <span class="badge badge-indigo">第 ${quiz.currentIndex + 1} 題（滿分 ${q.maxScore} 分）</span>
+            ${renderPastPaperBadge(q)}
             ${q._passageTag ? `<span class="badge badge-gold">${escapeHtml(q._passageTag)}</span>` : ''}
           </div>
           <span class="text-muted" style="font-size:0.82rem;">
@@ -3140,6 +3203,7 @@
               passageTitle: realPTitle,
               modeId: q._modeId || quiz.modeId,
               modeTitle: quiz.modeTitle,
+              pastPaper: q.pastPaper || '',
               prompt: q.prompt,
               lastStudentDisplay: fb.studentDisplay,
               modelDisplay: fb.modelDisplay
@@ -4061,26 +4125,31 @@
   // =========================================================================
   function renderTeacherBankPaneHtml() {
     const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active);
-    if (!activePassages.some((p) => p.id === state.bankPassageId) && activePassages.length) {
+    const validBankPids = activePassages.map((p) => p.id).concat(['cross-past']);
+    if (!validBankPids.includes(state.bankPassageId) && activePassages.length) {
       state.bankPassageId = activePassages[0].id;
     }
     const pid = state.bankPassageId;
     const isFullLoaded = QXF.Storage.isPassageFullLoaded(pid);
     const passage = QXF.DATA && QXF.DATA[pid];
     const showAns = state.bankShowAnswers !== false;
+    const pastOnly = Boolean(state.bankPastOnly);
 
     const headerBar = `
       <div class="teacher-realname-bar mb-3">
         <div class="flex-between">
           <div>
             <strong>📚 教師專屬：全題型題庫總覽與課堂備課檢視</strong>
-            <div style="font-size:0.83rem;margin-top:2px;">可按篇章與題型查閱全部設題與評分參考；按「隱藏答案」切換至課堂提問模式後，每題右上角會顯示<strong>藍字 H（提示）</strong>與<strong>紅字 A（揭曉答案）</strong>按鍵，逐題揭曉不劇透！</div>
+            <div style="font-size:0.83rem;margin-top:2px;">可按篇章與題型查閱全部設題與評分參考（含 <strong>🏛️ 歷屆試題 20XX</strong> 標示）；按「隱藏答案」切換至課堂提問模式後，每題右上角顯示<strong>藍字 H（提示）</strong>與<strong>紅字 A（揭曉答案）</strong>！</div>
           </div>
           <div class="flex-gap" style="gap:6px;">
+            <button type="button" class="btn btn-sm ${pastOnly ? 'btn-dse-past' : 'btn-outline'}" id="btnToggleBankPastOnly">
+              ${pastOnly ? '🏛️ 正只看歷屆真題（按此看全部）' : '🏛️ 只顯示歷屆 DSE 真題'}
+            </button>
             <button type="button" class="btn btn-sm ${showAns ? 'btn-outline' : 'btn-gold'}" id="btnToggleBankAns">
               ${showAns ? '🙈 隱藏答案（課堂提問）' : '👁️ 顯示全部參考答案'}
             </button>
-            <button type="button" class="btn btn-jade btn-sm" id="btnBankOpenStudy">📖 查看本篇六合一精讀</button>
+            ${pid !== 'cross-past' ? `<button type="button" class="btn btn-jade btn-sm" id="btnBankOpenStudy">📖 查看本篇六合一精讀</button>` : ''}
           </div>
         </div>
         ${!showAns ? `
@@ -4098,6 +4167,7 @@
             <label class="form-label">① 選擇篇章（按需即時載入完整題庫）</label>
             <select class="select" id="bankPassageSelect">
               ${activePassages.map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === pid ? 'selected' : ''}>第 ${p.order} 篇・${escapeHtml(p.title)}（${escapeHtml(p.author)}）</option>`).join('')}
+              <option value="cross-past" ${pid === 'cross-past' ? 'selected' : ''}>🏛️ 跨篇綜合・歷屆 DSE 真題（2022–2026）</option>
             </select>
           </div>
           <div class="form-group" style="margin-bottom:0;">
@@ -4230,7 +4300,10 @@
       return `
         <div class="bank-q-card mb-2">
           <div class="flex-between mb-1">
-            <strong style="color:var(--indigo-900);">第 ${idx + 1} 題</strong>
+            <div class="flex-gap" style="gap:6px;">
+              <strong style="color:var(--indigo-900);">第 ${idx + 1} 題</strong>
+              ${renderPastPaperBadge(q)}
+            </div>
             <div class="flex-gap" style="gap:6px;">
               ${perQControls}
               <span class="badge badge-indigo">滿分 ${q.maxScore || 1} 分・${escapeHtml(q.type || '')}</span>
@@ -4249,9 +4322,14 @@
       ? MODE_META
       : MODE_META.filter((m) => m.id === state.bankModeId);
 
+    let totalShown = 0;
+    let totalPastShown = 0;
     targetModes.forEach((m) => {
-      const list = (passage.questions && passage.questions[m.id]) || [];
+      const rawList = (passage.questions && passage.questions[m.id]) || [];
+      const list = pastOnly ? rawList.filter((q) => Boolean(q && q.pastPaper)) : rawList;
       if (!list.length) return;
+      totalShown += list.length;
+      totalPastShown += list.filter((q) => Boolean(q && q.pastPaper)).length;
       modeSections.push(`
         <section class="bank-section mb-3">
           <div class="flex-between mb-2">
@@ -4263,7 +4341,7 @@
       `);
     });
 
-    if (state.bankModeId === 'ALL' || state.bankModeId === 'recitations') {
+    if (!pastOnly && (state.bankModeId === 'ALL' || state.bankModeId === 'recitations')) {
       const recList = passage.recitations || [];
       if (recList.length) {
         modeSections.push(`
@@ -4299,13 +4377,12 @@
       }
     }
 
-    const totalShown = targetModes.reduce((acc, m) => acc + ((passage.questions && passage.questions[m.id]) || []).length, 0);
     return `
       ${headerBar}
       <div class="mb-2 text-muted" style="font-size:0.84rem;">
-        目前顯示：<strong>${escapeHtml(passage.title)}</strong>（練習題共 ${totalShown} 題，背默題 ${(passage.recitations || []).length} 題）
+        目前顯示：<strong>${escapeHtml(passage.title)}</strong>（練習題共 ${totalShown} 題${totalPastShown > 0 ? `，含 <strong>🏛️ 歷屆試題 ${totalPastShown} 題</strong>` : ''}${!pastOnly ? `，背默題 ${(passage.recitations || []).length} 題` : ''}）
       </div>
-      ${modeSections.length ? modeSections.join('') : `<p class="text-muted">此分類下暫無題目。</p>`}
+      ${modeSections.length ? modeSections.join('') : `<p class="text-muted">${pastOnly ? '此題型下暫未收錄歷屆 DSE 真題，請切換為「全部題型」檢視。' : '此分類下暫無題目。'}</p>`}
     `;
   }
 
@@ -4340,6 +4417,15 @@
     if (mSel) {
       mSel.onchange = (e) => {
         state.bankModeId = e.target.value;
+        state.bankRevealedAns.clear();
+        state.bankRevealedHint.clear();
+        rerender();
+      };
+    }
+    const pastOnlyBtn = document.getElementById('btnToggleBankPastOnly');
+    if (pastOnlyBtn) {
+      pastOnlyBtn.onclick = () => {
+        state.bankPastOnly = !state.bankPastOnly;
         state.bankRevealedAns.clear();
         state.bankRevealedHint.clear();
         rerender();

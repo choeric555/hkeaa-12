@@ -388,8 +388,20 @@
       if (!Array.isArray(QXF.DATA[pid].studyTool.contentFlashcards) || !QXF.DATA[pid].studyTool.contentFlashcards.length) {
         QXF.DATA[pid].studyTool.contentFlashcards = src.contentFlashcards || [];
       }
-      if (!Array.isArray(QXF.DATA[pid].studyTool.qaStudyGuide) || !QXF.DATA[pid].studyTool.qaStudyGuide.length) {
-        QXF.DATA[pid].studyTool.qaStudyGuide = src.qaStudyGuide || [];
+      const existingQa = Array.isArray(QXF.DATA[pid].studyTool.qaStudyGuide) ? QXF.DATA[pid].studyTool.qaStudyGuide : [];
+      const fallbackQa = Array.isArray(src.qaStudyGuide) ? src.qaStudyGuide : [];
+      if (!existingQa.length) {
+        QXF.DATA[pid].studyTool.qaStudyGuide = fallbackQa.slice();
+      } else {
+        const seenIds = new Set(existingQa.map((q) => q && q.id).filter(Boolean));
+        const merged = existingQa.slice();
+        fallbackQa.forEach((q) => {
+          if (q && q.id && !seenIds.has(q.id)) {
+            seenIds.add(q.id);
+            merged.push(q);
+          }
+        });
+        QXF.DATA[pid].studyTool.qaStudyGuide = merged;
       }
     });
   };
