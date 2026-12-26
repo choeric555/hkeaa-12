@@ -54,6 +54,8 @@
     bankPassageId: 'yueyang',
     bankModeId: 'ALL',
     bankShowAnswers: true,
+    bankRevealedAns: new Set(),
+    bankRevealedHint: new Set(),
     bankLoadingPid: '',
     honorsFilters: {
       className: 'ALL',
@@ -3948,7 +3950,7 @@
         <div class="flex-between">
           <div>
             <strong>📚 教師專屬：全題型題庫總覽與課堂備課檢視</strong>
-            <div style="font-size:0.83rem;margin-top:2px;">可按篇章與題型查閱全部選擇、填充、配對、三項判斷、填表、短答、長答及背默設題與評分參考；按「隱藏答案」即可作課堂大螢幕提問！</div>
+            <div style="font-size:0.83rem;margin-top:2px;">可按篇章與題型查閱全部設題與評分參考；按「隱藏答案」切換至課堂提問模式後，每題右上角會顯示<strong>藍字 H（提示）</strong>與<strong>紅字 A（揭曉答案）</strong>按鍵，逐題揭曉不劇透！</div>
           </div>
           <div class="flex-gap" style="gap:6px;">
             <button type="button" class="btn btn-sm ${showAns ? 'btn-outline' : 'btn-gold'}" id="btnToggleBankAns">
@@ -3957,6 +3959,13 @@
             <button type="button" class="btn btn-jade btn-sm" id="btnBankOpenStudy">📖 查看本篇六合一精讀</button>
           </div>
         </div>
+        ${!showAns ? `
+          <div class="bank-qa-legend mt-2">
+            🎯 <strong>課堂提問模式已開啟：</strong>
+            按每題右上角 <span class="legend-chip-h">H</span> 顯示該題拆題提示；
+            學生回答後按 <span class="legend-chip-a">A</span> 即時揭曉該題答案與解析（再按可收起）。
+          </div>
+        ` : ''}
       </div>
 
       <div class="card-subtle mb-3">
@@ -3994,14 +4003,19 @@
       return `${headerBar}<p class="text-muted">暫未讀取到此篇章題庫，請點擊重新整理或切換篇章。</p>`;
     }
 
-    const renderSingleBankQuestion = (q, idx) => {
+    const renderSingleBankQuestion = (q, idx, modeId) => {
+      const qKey = `${pid}:${modeId}:${idx}`;
+      const ansVisible = showAns || state.bankRevealedAns.has(qKey);
+      const hasHint = Boolean(q.stepHint || q.contentHint);
+      const hintVisible = !ansVisible && state.bankRevealedHint.has(qKey);
+
       let bodyHtml = '';
       if (q.type === 'mc' && Array.isArray(q.options)) {
         bodyHtml = `
           <div class="bank-opt-list">
             ${q.options.map((opt, i) => `
-              <div class="bank-opt-item ${showAns && i === q.answerIndex ? 'is-ans' : ''}">
-                ${showAns && i === q.answerIndex ? '✅ ' : ''}${escapeHtml(opt)}
+              <div class="bank-opt-item ${ansVisible && i === q.answerIndex ? 'is-ans' : ''}">
+                ${ansVisible && i === q.answerIndex ? '✅ ' : ''}${escapeHtml(opt)}
               </div>
             `).join('')}
           </div>
@@ -4014,7 +4028,7 @@
             ${q.subItems.map((it) => `
               <li>
                 ${escapeHtml(it.text)}
-                ${showAns ? `<span class="badge badge-jade" style="margin-left:6px;">答案：${escapeHtml(it.answer)}. ${escapeHtml(cMap[it.answer] || '')}</span>` : ''}
+                ${ansVisible ? `<span class="badge badge-jade" style="margin-left:6px;">答案：${escapeHtml(it.answer)}. ${escapeHtml(cMap[it.answer] || '')}</span>` : ''}
               </li>
             `).join('')}
           </ul>
@@ -4025,7 +4039,7 @@
             <table class="data-table" style="min-width:340px;">
               <thead><tr><th>左欄字詞／文句</th><th>對應語譯</th></tr></thead>
               <tbody>
-                ${q.pairs.map((p) => `<tr><td><strong>${escapeHtml(p.left)}</strong></td><td>${showAns ? escapeHtml(p.right) : '<span class="text-muted">（已隱藏）</span>'}</td></tr>`).join('')}
+                ${q.pairs.map((p) => `<tr><td><strong>${escapeHtml(p.left)}</strong></td><td>${ansVisible ? escapeHtml(p.right) : '<span class="text-muted">（已隱藏，按右上角紅字 A 揭曉）</span>'}</td></tr>`).join('')}
               </tbody>
             </table>
           </div>
@@ -4043,7 +4057,7 @@
                       <td ${cell.colSpan ? `colspan="${cell.colSpan}"` : ''}>
                         ${cell.fixedText
                           ? escapeHtml(cell.fixedText)
-                          : showAns
+                          : ansVisible
                             ? `<div style="color:#065f46;font-weight:700;">${escapeHtml(cell.model || '')}</div>`
                             : `<span class="text-muted">（學生作答格）</span>`
                         }
@@ -4057,7 +4071,14 @@
         `;
       }
 
-      const ansBlock = showAns ? `
+      const hintOnlyBlock = hintVisible && hasHint ? `
+        <div class="bank-hint-box mt-2">
+          ${q.stepHint ? `<div><strong>🧭 拆題提示：</strong><span style="white-space:pre-line;">${escapeHtml(q.stepHint)}</span></div>` : ''}
+          ${q.contentHint ? `<div class="${q.stepHint ? 'mt-1' : ''}"><strong>💡 內容提示：</strong><span style="white-space:pre-line;">${escapeHtml(q.contentHint)}</span></div>` : ''}
+        </div>
+      ` : '';
+
+      const ansBlock = ansVisible ? `
         <div class="bank-answer-box mt-2">
           ${q.modelAnswer ? `<div><strong>📖 參考答案：</strong><span style="white-space:pre-line;">${escapeHtml(q.modelAnswer)}</span></div>` : ''}
           ${Array.isArray(q.acceptedAnswers) && q.acceptedAnswers.length ? `<div class="mt-1"><strong>✅ 系統接受語譯：</strong>${escapeHtml(q.acceptedAnswers.join(' ／ '))}</div>` : ''}
@@ -4075,14 +4096,25 @@
         </div>
       ` : '';
 
+      const perQControls = !showAns ? `
+        <div class="bank-reveal-btns">
+          ${hasHint ? `<button type="button" class="bank-btn-h ${state.bankRevealedHint.has(qKey) ? 'is-open' : ''}" data-bhkey="${escapeHtml(qKey)}" title="顯示／隱藏本題提示 (Hint)">H</button>` : ''}
+          <button type="button" class="bank-btn-a ${state.bankRevealedAns.has(qKey) ? 'is-open' : ''}" data-bakey="${escapeHtml(qKey)}" title="即時揭曉／隱藏本題答案 (Answer)">A</button>
+        </div>
+      ` : '';
+
       return `
         <div class="bank-q-card mb-2">
           <div class="flex-between mb-1">
             <strong style="color:var(--indigo-900);">第 ${idx + 1} 題</strong>
-            <span class="badge badge-indigo">滿分 ${q.maxScore || 1} 分・${escapeHtml(q.type || '')}</span>
+            <div class="flex-gap" style="gap:6px;">
+              ${perQControls}
+              <span class="badge badge-indigo">滿分 ${q.maxScore || 1} 分・${escapeHtml(q.type || '')}</span>
+            </div>
           </div>
           <div class="bank-q-prompt">${escapeHtml(q.prompt)}</div>
           ${bodyHtml}
+          ${hintOnlyBlock}
           ${ansBlock}
         </div>
       `;
@@ -4102,7 +4134,7 @@
             <h3 class="text-serif" style="margin:0;color:var(--indigo-900);font-size:1.08rem;">${m.icon} ${escapeHtml(m.title)}（共 ${list.length} 題）</h3>
             <button type="button" class="btn btn-outline btn-sm btn-teacher-preview-mode" data-pid="${escapeHtml(pid)}" data-mode="${escapeHtml(m.id)}">🎮 模擬學生試玩（不計分）</button>
           </div>
-          ${list.map((q, i) => renderSingleBankQuestion(q, i)).join('')}
+          ${list.map((q, i) => renderSingleBankQuestion(q, i, m.id)).join('')}
         </section>
       `);
     });
@@ -4113,16 +4145,31 @@
         modeSections.push(`
           <section class="bank-section mb-3">
             <h3 class="text-serif mb-2" style="margin-top:0;color:var(--indigo-900);font-size:1.08rem;">🎙️ 原文背誦／默寫題庫（共 ${recList.length} 題）</h3>
-            ${recList.map((rc, i) => `
-              <div class="bank-q-card mb-2">
-                <div class="flex-between mb-1">
-                  <strong>第 ${i + 1} 題・${escapeHtml(rc.title || rc.label || '背默選段')}</strong>
-                  ${rc.difficulty ? `<span class="badge badge-gold">${escapeHtml(rc.difficulty)}</span>` : ''}
+            ${recList.map((rc, i) => {
+              const rKey = `${pid}:recitations:${i}`;
+              const rAnsVisible = showAns || state.bankRevealedAns.has(rKey);
+              const rHasHint = Boolean(rc.hint || rc.gist || rc.clue);
+              const rHintVisible = !rAnsVisible && state.bankRevealedHint.has(rKey);
+              return `
+                <div class="bank-q-card mb-2">
+                  <div class="flex-between mb-1">
+                    <strong>第 ${i + 1} 題・${escapeHtml(rc.title || rc.label || '背默選段')}</strong>
+                    <div class="flex-gap" style="gap:6px;">
+                      ${!showAns ? `
+                        <div class="bank-reveal-btns">
+                          ${rHasHint ? `<button type="button" class="bank-btn-h ${state.bankRevealedHint.has(rKey) ? 'is-open' : ''}" data-bhkey="${escapeHtml(rKey)}" title="顯示／隱藏背默提示 (Hint)">H</button>` : ''}
+                          <button type="button" class="bank-btn-a ${state.bankRevealedAns.has(rKey) ? 'is-open' : ''}" data-bakey="${escapeHtml(rKey)}" title="即時揭曉／隱藏背默原文 (Answer)">A</button>
+                        </div>
+                      ` : ''}
+                      ${rc.difficulty ? `<span class="badge badge-gold">${escapeHtml(rc.difficulty)}</span>` : ''}
+                    </div>
+                  </div>
+                  ${rc.prompt ? `<div class="text-muted mb-1">${escapeHtml(rc.prompt)}</div>` : ''}
+                  ${rHintVisible && rHasHint ? `<div class="bank-hint-box mt-1"><strong>💡 背默提示：</strong>${escapeHtml(rc.hint || rc.gist || rc.clue)}</div>` : ''}
+                  ${rAnsVisible ? `<div class="bank-answer-box text-serif mt-1" style="white-space:pre-line;">${escapeHtml(rc.text || rc.answer || '')}</div>` : `<div class="text-muted">（原文答案已隱藏，按右上角紅字 A 即時揭曉）</div>`}
                 </div>
-                ${rc.prompt ? `<div class="text-muted mb-1">${escapeHtml(rc.prompt)}</div>` : ''}
-                ${showAns ? `<div class="bank-answer-box text-serif" style="white-space:pre-line;">${escapeHtml(rc.text || rc.answer || '')}</div>` : `<div class="text-muted">（原文答案已隱藏）</div>`}
-              </div>
-            `).join('')}
+              `;
+            }).join('')}
           </section>
         `);
       }
@@ -4160,6 +4207,8 @@
     if (pSel) {
       pSel.onchange = (e) => {
         state.bankPassageId = e.target.value;
+        state.bankRevealedAns.clear();
+        state.bankRevealedHint.clear();
         rerender();
       };
     }
@@ -4167,6 +4216,8 @@
     if (mSel) {
       mSel.onchange = (e) => {
         state.bankModeId = e.target.value;
+        state.bankRevealedAns.clear();
+        state.bankRevealedHint.clear();
         rerender();
       };
     }
@@ -4174,9 +4225,31 @@
     if (ansBtn) {
       ansBtn.onclick = () => {
         state.bankShowAnswers = !state.bankShowAnswers;
+        state.bankRevealedAns.clear();
+        state.bankRevealedHint.clear();
         rerender();
       };
     }
+    root.querySelectorAll('.bank-btn-a').forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.dataset.bakey;
+        const y = window.scrollY;
+        if (state.bankRevealedAns.has(key)) state.bankRevealedAns.delete(key);
+        else state.bankRevealedAns.add(key);
+        rerender();
+        window.scrollTo(0, y);
+      };
+    });
+    root.querySelectorAll('.bank-btn-h').forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.dataset.bhkey;
+        const y = window.scrollY;
+        if (state.bankRevealedHint.has(key)) state.bankRevealedHint.delete(key);
+        else state.bankRevealedHint.add(key);
+        rerender();
+        window.scrollTo(0, y);
+      };
+    });
     const studyBtn = document.getElementById('btnBankOpenStudy');
     if (studyBtn) {
       studyBtn.onclick = async () => {
