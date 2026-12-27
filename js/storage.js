@@ -126,13 +126,19 @@
       students: [],
       teachers: [],
       records: [],
-      assignments: []
+      assignments: [],
+      guestPassConfig: { studentCode: '', studentExpiresAt: '', teacherCode: '', teacherExpiresAt: '' }
     },
     adminLastSyncedAt: 0
   };
 
   function normalizeStr(s) {
     return String(s === undefined || s === null ? '' : s).trim();
+  }
+
+  function isVipClass(className) {
+    const c = normalizeStr(className).toUpperCase();
+    return c === 'VIP' || c.startsWith('VIP');
   }
 
   function normalizeYear(y) {
@@ -229,7 +235,13 @@
       mem.blitzTodayCount = 0;
       mem.bankLoaded = false;
       mem.loadedPassages = {};
-      mem.adminData = { students: [], teachers: [], records: [], assignments: [] };
+      mem.adminData = {
+        students: [],
+        teachers: [],
+        records: [],
+        assignments: [],
+        guestPassConfig: { studentCode: '', studentExpiresAt: '', teacherCode: '', teacherExpiresAt: '' }
+      };
       mem.adminLastSyncedAt = 0;
       // 還原為訪客示範題庫，從記憶體徹底移除完整題庫
       if (QXF.DEMO_DATA) {
@@ -421,6 +433,44 @@
       return { ok: true, user: mem.user };
     },
 
+    // ---- 限時體驗通行碼登入（區分學生體驗碼／友校老師體驗碼，僅開放唯讀題庫載入，零本校私隱） ----
+    async guestPassLogin(code) {
+      const res = await apiPost('guestPassLogin', { code });
+      if (!res || !res.ok) return res || { ok: false, error: '體驗通行碼驗證失敗。' };
+      mem.token = res.token;
+      mem.expiresAt = Number(res.expiresAt || (Date.now() + 21600 * 1000));
+      mem.user = res.user;
+      mem.myRecords = [];
+      mem.myAssignments = [];
+      mem.blitzTodayCount = 0;
+      mem.loadedPassages = {};
+      mem.bankLoaded = false;
+      this.fetchPublicLeaderboards();
+      return { ok: true, user: mem.user };
+    },
+
+    getGuestPassConfig() {
+      return Object.assign(
+        { studentCode: '', studentExpiresAt: '', teacherCode: '', teacherExpiresAt: '' },
+        (mem.adminData && mem.adminData.guestPassConfig) || {}
+      );
+    },
+
+    async saveGuestPassConfig(cfg) {
+      if (!this.isTokenValid() || !mem.user || mem.user.role !== 'admin') {
+        return { ok: false, error: '僅限超級管理員修改體驗通行碼設定。' };
+      }
+      const res = await apiPost('saveGuestPassConfig', cfg || {});
+      if (res && res.ok && res.config) {
+        mem.adminData.guestPassConfig = res.config;
+      }
+      return res || { ok: false, error: '儲存體驗通行碼失敗。' };
+    },
+
+    isVipClass(className) {
+      return isVipClass(className);
+    },
+
     // ---- 學生自訂／修改排行榜暱稱（寫入 Google Sheet 學生名單「暱稱」欄） ----
     async updateStudentNickname(nickname) {
       if (!this.isTokenValid() || !mem.user || mem.user.role !== 'student') {
@@ -461,7 +511,7 @@
     },
 
     async addRecord(rec) {
-      if (!rec || rec.role === 'guest') return { ok: false, guest: true };
+      if (!rec || rec.role !== 'student') return { ok: false, guest: true };
       if (!this.isTokenValid()) return { ok: false, authExpired: true, error: '登入階段已逾時，請重新登入。' };
       let res = null;
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -741,7 +791,7 @@
           : { hasImprovement: false, bestDelta: 0 };
       });
 
-      const matchesClass = (entry) => !filterByClass || entry.className === clsFilter;
+      const matchesClass = (entry) => (filterByClass ? entry.className === clsFilter : !isVipClass(entry.className));
 
       const buildScopeList = (scope) => {
         const rows = [];
@@ -861,11 +911,12 @@
       });
       streak.sort((a, b) => b.currentStreak - a.currentStreak || b.bestStreak - a.bestStreak || b.activeDays - a.activeDays || b.totalXp - a.totalXp);
 
-      // 班際爭霸（始終比較所有班別，本班領袖顯示真實全名＋學號）
+      // 班際爭霸（比較本校及協作學校班別，預設排除 VIP 親友班）
       const classMap = {};
       Object.keys(allByKey).forEach((k) => {
         const entry = allByKey[k];
         const cls = entry.className || '未分班';
+        if (isVipClass(cls)) return;
         if (!classMap[cls]) {
           classMap[cls] = {
             className: cls,
@@ -1084,7 +1135,8 @@
           students: Array.isArray(res.students) ? res.students : [],
           teachers: Array.isArray(res.teachers) ? res.teachers : [],
           records: Array.isArray(res.records) ? res.records : [],
-          assignments: Array.isArray(res.assignments) ? res.assignments : []
+          assignments: Array.isArray(res.assignments) ? res.assignments : [],
+          guestPassConfig: res.guestPassConfig || (mem.adminData && mem.adminData.guestPassConfig) || { studentCode: '', studentExpiresAt: '', teacherCode: '', teacherExpiresAt: '' }
         };
         mem.adminLastSyncedAt = Date.now();
         this.fetchPublicLeaderboards();

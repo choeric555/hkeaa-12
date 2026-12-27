@@ -58,6 +58,7 @@
     bankRevealedAns: new Set(),
     bankRevealedHint: new Set(),
     bankLoadingPid: '',
+    teacherStudentPreview: false,
     asnSelectedId: '',
     asnFilterClass: 'ALL',
     asnFilterStatus: 'ALL',
@@ -261,7 +262,8 @@
         const eqId = QXF.Storage.getEquippedBadgeId(myKey);
         const eqBadge = eqId && QXF.Honors ? QXF.Honors.getBadgeById(eqId) : null;
         const eqTag = eqBadge ? `【${eqBadge.icon}${eqBadge.name}】` : '';
-        userPill.textContent = `🎓 ${state.user.className}(${state.user.classNo}) ${state.user.fullName}${eqTag}`;
+        const isVip = QXF.Storage.isVipClass && QXF.Storage.isVipClass(state.user.className);
+        userPill.textContent = `${isVip ? '🌟' : '🎓'} ${state.user.className}(${state.user.classNo}) ${state.user.fullName}${eqTag}`;
         const recs = QXF.Storage.getStudentRecords(state.user);
         const xp = recs.reduce((s, r) => s + Number(r.pointsEarned || 0), 0);
         const rankInfo = QXF.Storage.getRankInfo(xp);
@@ -270,11 +272,17 @@
       } else if (state.user.role === 'guest') {
         userPill.textContent = '🧭 訪客';
         rankPill.classList.add('hidden');
+      } else if (state.user.role === 'guest_student') {
+        userPill.textContent = '🎟️ 體驗學生（全站版）';
+        rankPill.classList.add('hidden');
+      } else if (state.user.role === 'guest_teacher') {
+        userPill.textContent = state.teacherStudentPreview ? '🎭 友校老師（學生視角）' : '🏫 友校老師（體驗版）';
+        rankPill.classList.add('hidden');
       } else if (state.user.role === 'admin') {
-        userPill.textContent = '👑 超級管理員 Y K Cho';
+        userPill.textContent = state.teacherStudentPreview ? '🎭 超級管理員（學生試玩）' : '👑 超級管理員 Y K Cho';
         rankPill.classList.add('hidden');
       } else if (state.user.role === 'teacher') {
-        userPill.textContent = `👩‍🏫 ${state.user.name || '一般老師'}`;
+        userPill.textContent = state.teacherStudentPreview ? `🎭 ${state.user.name || '老師'}（學生試玩）` : `👩‍🏫 ${state.user.name || '一般老師'}`;
         rankPill.classList.add('hidden');
       }
     } else {
@@ -394,6 +402,8 @@
     switch (state.view) {
       case 'home': renderHome(root); break;
       case 'student-login': renderStudentLogin(root); break;
+      case 'guest-pass-login': renderGuestPassLogin(root); break;
+      case 'guest-teacher-hub': renderGuestTeacherHub(root); break;
       case 'teacher-role': renderTeacherRole(root); break;
       case 'passage-select': renderStudentHub(root); break;
       case 'custom-mock-setup': renderCustomMockSetup(root); break;
@@ -436,11 +446,11 @@
   // =========================================================================
   function renderHome(root) {
     const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active);
-    const APP_VERSION = 'ver 32';
+    const APP_VERSION = 'ver 33';
     root.innerHTML = `
       <div class="home-wrap">
         <section class="home-hero">
-          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=32" alt="魁" class="crest-kui-img" /></div>
+          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=33" alt="魁" class="crest-kui-img" /></div>
           <div class="home-kicker">⚔️ HKDSE 中國語文科卷一甲部 ・ 龍門金榜奪星殿</div>
           <h1 class="home-title">強心法 <span class="accent">之</span> 強攻十二篇</h1>
           <p class="home-creator">創建者：Y K Cho <span style="opacity:0.78;font-weight:600;margin-left:6px;">・ ${APP_VERSION}</span></p>
@@ -466,7 +476,10 @@
             </button>
           </div>
 
-          <div class="home-teacher-footer">
+          <div class="home-teacher-footer" style="display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;">
+            <button type="button" class="btn-teacher-pill" id="btnRoleGuestPass" style="border-color:rgba(245,200,66,0.65);color:#fde68a;">
+              🎟️ 體驗通行碼登入（親友／友校老師）
+            </button>
             <button type="button" class="btn-teacher-pill" id="btnRoleTeacher">
               🔒 老師管理後台
             </button>
@@ -476,9 +489,11 @@
     `;
 
     document.getElementById('btnRoleStudent').onclick = () => navigate('student-login');
+    document.getElementById('btnRoleGuestPass').onclick = () => navigate('guest-pass-login');
     document.getElementById('btnRoleTeacher').onclick = () => navigate('teacher-role');
     document.getElementById('btnRoleGuest').onclick = () => {
       QXF.Storage.clearSession();
+      state.teacherStudentPreview = false;
       state.user = {
         role: 'guest',
         id: 'guest-local',
@@ -492,6 +507,126 @@
       QXF.Storage.fetchPublicLeaderboards().then(() => { if (state.view === 'passage-select') render(); });
       navigate('passage-select');
     };
+  }
+
+  // =========================================================================
+  // 第二層（限時體驗通行碼）：自動識別「學生體驗碼」或「友校老師體驗碼」
+  // =========================================================================
+  function renderGuestPassLogin(root) {
+    root.innerHTML = `
+      <div class="card" style="max-width:580px;margin:10px auto 0;border-top:5px solid var(--gold);">
+        <span class="badge badge-gold mb-1">🎟️ 限時體驗通行碼專區（親友子女／友校老師）</span>
+        <h2 class="text-serif" style="margin:6px 0 6px;color:var(--indigo-900);">輸入體驗通行碼，解鎖全套十二篇體驗</h2>
+        <p class="text-muted" style="margin-top:0;font-size:0.9rem;">
+          系統會按由管理員（Y K Cho）提供的通行碼自動識別體驗身份，全程不寫入校內成績紀錄，亦完全隔離本校師生私隱資料：
+        </p>
+        <div class="grid-2 mb-3" style="gap:10px;">
+          <div class="card-subtle" style="padding:12px;">
+            <strong style="color:var(--indigo-900);">🎓 學生體驗碼</strong>
+            <div class="text-muted mt-1" style="font-size:0.82rem;">完整試用全套 12 篇高配題庫、六合一精讀翻卡、背默、自訂限時模擬卷及 60 秒極速賽（不計分・不入本校金榜）。</div>
+          </div>
+          <div class="card-subtle" style="padding:12px;">
+            <strong style="color:var(--indigo-900);">🏫 友校老師體驗碼</strong>
+            <div class="text-muted mt-1" style="font-size:0.82rem;">專供友校同工觀摩：開放「📚 全套 12 篇題庫總覽與答案（含 A／H 鍵）」及「🎭 學生視角全站體驗」（零本校學生資料）。</div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="guestPassCodeInput">請輸入體驗通行碼（不分大小寫）</label>
+          <input class="input" id="guestPassCodeInput" type="text" autocomplete="off" placeholder="例如：FRIEND2026 或 SHARE2026" style="font-size:1.05rem;letter-spacing:1px;text-transform:uppercase;" />
+        </div>
+        <div id="guestPassMsg" class="mt-2"></div>
+
+        <div class="flex-between mt-3">
+          <button type="button" class="btn btn-outline" id="btnGuestPassBack">← 返回首頁</button>
+          <button type="button" class="btn btn-gold" id="btnGuestPassSubmit">🎟️ 驗證並進入全站體驗 ➔</button>
+        </div>
+      </div>
+    `;
+
+    const inputEl = document.getElementById('guestPassCodeInput');
+    const msgEl = document.getElementById('guestPassMsg');
+    const submitBtn = document.getElementById('btnGuestPassSubmit');
+
+    document.getElementById('btnGuestPassBack').onclick = () => navigate('home', false);
+
+    const doLogin = async () => {
+      const code = (inputEl.value || '').trim();
+      if (!code) {
+        msgEl.innerHTML = `<div class="feedback-card low">請輸入由管理員提供的體驗通行碼。</div>`;
+        return;
+      }
+      submitBtn.disabled = true;
+      submitBtn.textContent = '⏳ 正在驗證通行碼……';
+      msgEl.innerHTML = '';
+      const res = await QXF.Storage.guestPassLogin(code);
+      submitBtn.disabled = false;
+      submitBtn.textContent = '🎟️ 驗證並進入全站體驗 ➔';
+
+      if (!res || !res.ok) {
+        msgEl.innerHTML = `<div class="feedback-card low">⚠️ ${escapeHtml((res && res.error) || '體驗通行碼驗證失敗。')}</div>`;
+        return;
+      }
+
+      state.user = res.user;
+      state.teacherStudentPreview = false;
+      if (res.user.role === 'guest_teacher') {
+        state.bankPassageId = state.bankPassageId || 'yueyang';
+        state.bankModeId = 'ALL';
+        state.bankPastOnly = false;
+        toast('🏫 歡迎友校老師！您已進入唯讀觀摩專區（全套 12 篇題庫＋學生視角體驗）。');
+        navigate('guest-teacher-hub');
+      } else {
+        state.hubTab = 'lessons';
+        toast('🎟️ 體驗通行碼驗證成功！已解鎖全套 12 篇完整題庫與精讀（不寫入雲端紀錄）。');
+        navigate('passage-select');
+      }
+    };
+
+    submitBtn.onclick = doLogin;
+    inputEl.onkeydown = (e) => { if (e.key === 'Enter') doLogin(); };
+    setTimeout(() => inputEl.focus(), 60);
+  }
+
+  // =========================================================================
+  // 第三層（友校老師體驗專區）：全套 12 篇題庫總覽＋一鍵學生視角體驗（零本校學生私隱）
+  // =========================================================================
+  function renderGuestTeacherHub(root) {
+    const user = state.user || { role: 'guest_teacher', name: '友校老師（體驗版）', expiresDate: '' };
+    root.innerHTML = `
+      <div class="card mb-3" style="border-top:5px solid #0284c7;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+          <div style="min-width:240px;flex:1;">
+            <div class="flex-gap mb-1" style="gap:6px;">
+              <span class="badge badge-indigo">🏫 友校老師體驗專區（唯讀觀摩版）</span>
+              ${user.expiresDate ? `<span class="badge badge-gold">⏳ 通行碼有效期至：${escapeHtml(user.expiresDate)}</span>` : `<span class="badge badge-jade">✨ 通行碼生效中</span>`}
+            </div>
+            <h2 class="text-serif" style="margin:6px 0 4px;color:var(--indigo-900);">歡迎友校同工蒞臨觀摩！</h2>
+            <p class="text-muted" style="margin:0;">
+              您可檢視全部 <strong>12 篇高配題庫與參考答案</strong>（含課堂提問 <strong>A／H</strong> 鍵及六合一精讀寶典），亦可一鍵切換至 <strong>「學生視角全站體驗」</strong> 試玩所有闖關、背默與限時模擬卷。為保障本校私隱，學生名單、成績紀錄與實名金榜均已自動隔離。
+            </p>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0;">
+            <button type="button" class="btn btn-gold" id="btnGuestTeacherPreviewStudent" style="white-space:nowrap;font-weight:800;">🎭 學生視角全站體驗（不計分）➔</button>
+          </div>
+        </div>
+
+        <div class="mt-3">
+          ${renderTeacherBankPaneHtml()}
+        </div>
+      </div>
+    `;
+
+    const prevBtn = document.getElementById('btnGuestTeacherPreviewStudent');
+    if (prevBtn) {
+      prevBtn.onclick = () => {
+        state.teacherStudentPreview = true;
+        state.hubTab = 'lessons';
+        toast('🎭 已切換至「學生視角全站體驗」（全套 12 篇開放・不計分・不入榜）。');
+        navigate('passage-select');
+      };
+    }
+    bindTeacherBankEvents(root, () => renderGuestTeacherHub(root));
   }
 
   // =========================================================================
@@ -998,14 +1133,20 @@
   // =========================================================================
   function renderStudentHub(root) {
     const user = state.user || { role: 'guest', fullName: '訪客' };
-    const isGuest = user.role === 'guest';
+    const isRealStudent = user.role === 'student';
+    const isDemoGuest = user.role === 'guest';
+    const isPassStudent = user.role === 'guest_student';
+    const isTeacherPreview = user.role === 'admin' || user.role === 'teacher' || user.role === 'guest_teacher';
+    const isUnrecorded = !isRealStudent;
+    const hasFullBank = !isDemoGuest && QXF.Storage.isTokenValid();
+    const isVipStudent = isRealStudent && QXF.Storage.isVipClass && QXF.Storage.isVipClass(user.className);
     const settings = QXF.Storage.getSettings();
-    const myRecords = isGuest ? [] : QXF.Storage.getStudentRecords(user);
+    const myRecords = isUnrecorded ? [] : QXF.Storage.getStudentRecords(user);
     const lbAll = QXF.Storage.getLeaderboard('all');
-    const myKey = isGuest ? '' : QXF.Storage.getStudentKey(user);
-    const myAnonId = isGuest ? '' : (user.anonId || '');
-    const myRankIdx = myAnonId ? lbAll.findIndex((x) => x.anonId === myAnonId) : -1;
-    const blitzTodayCount = isGuest ? 0 : QXF.Storage.getBlitzTodayCount();
+    const myKey = isUnrecorded ? '' : QXF.Storage.getStudentKey(user);
+    const myAnonId = isUnrecorded ? '' : (user.anonId || '');
+    const myRankIdx = (!isVipStudent && myAnonId) ? lbAll.findIndex((x) => x.anonId === myAnonId) : -1;
+    const blitzTodayCount = isUnrecorded ? 0 : QXF.Storage.getBlitzTodayCount();
     const myXp = myRecords.reduce((s, r) => s + Number(r.pointsEarned || 0), 0);
     const rankInfo = QXF.Storage.getRankInfo(myXp);
     const honorsData = QXF.Honors
@@ -1019,7 +1160,7 @@
     const myMistakes = QXF.Storage.getMistakes(user);
     const dailyDone = QXF.Storage.hasCompletedDailyToday(user);
     const todayHk = QXF.Honors ? QXF.Honors.getHkDateStr() : new Date().toISOString().slice(0, 10);
-    const myAssignments = isGuest
+    const myAssignments = isUnrecorded
       ? []
       : QXF.Storage.getMyAssignments().filter((a) => a.status !== 'closed' || myRecords.some((r) => r.assignmentId === a.id));
 
@@ -1029,7 +1170,7 @@
     };
 
     const renderStudentAssignmentsBannerHtml = () => {
-      if (isGuest || !myAssignments.length) return '';
+      if (isUnrecorded || !myAssignments.length) return '';
       const toDaysDiff = (dueStr) => {
         if (!dueStr) return 999;
         const t0 = new Date(todayHk + 'T00:00:00+08:00').getTime();
@@ -1122,7 +1263,7 @@
               <div class="arena-pill-row">
                 <span class="arena-pill">⏱️ 60 秒・🚩 三面軍令</span>
                 <span class="arena-pill">🛡️ ≥70% 且 ≥3 題入榜</span>
-                <span class="arena-pill">📅 ${isGuest ? '訪客精選試玩' : `今日戰功場次 ${Math.min(blitzTodayCount, 3)} / 3`}</span>
+                <span class="arena-pill">📅 ${isTeacherPreview ? '教師全站試玩（不計分）' : isPassStudent ? '體驗通行碼試玩（不計分）' : isDemoGuest ? '訪客精選試玩' : `今日戰功場次 ${Math.min(blitzTodayCount, 3)} / 3`}</span>
               </div>
             </div>
             <button type="button" class="btn btn-primary" id="btnStartBlitz" style="background:#0c1228;color:#f5c842;">⚡ 馬上開打 60 秒極速賽 ➔</button>
@@ -1150,7 +1291,7 @@
               </div>
               <h3 class="text-serif" style="margin:4px 0;color:#fff;font-size:1.22rem;">⏱️ 自訂 DSE 限時模擬卷（自由組卷・計時重賞）</h3>
               <p style="margin:0;color:rgba(255,255,255,0.88);font-size:0.86rem;">
-                自由挑選 <strong>1 至多篇</strong>指定篇章（<strong>《論仁》、《論孝》、《論君子》獨立拆分可單選／複選</strong>），自設 <strong>15／20／30／45 分鐘</strong>實戰倒數時限；時限越長、題量越豐，達標（≥65%）即獲高達 <strong>1.8× 倍率 ＋ 80 XP 完卷重賞</strong>！
+                自由挑選 <strong>1 至多篇</strong>指定篇章（<strong>《論仁／論孝／論君子》及《唐詩三首》、《詞三首》均已獨立分首拆分可單選／複選</strong>），自設 <strong>15／20／30／45 分鐘</strong>實戰倒數時限；時限越長、題量越豐，達標（≥65%）即獲高達 <strong>1.8× 倍率 ＋ 80 XP 完卷重賞</strong>！
               </p>
             </div>
             <button type="button" class="btn btn-gold" id="btnOpenCustomMock" style="white-space:nowrap;">⏱️ 立即自訂組卷 ➔</button>
@@ -1178,9 +1319,9 @@
                 <div>
                   ${p.active ? `
                     <div class="passage-best-bar mb-2">
-                      <span>${!isGuest && !QXF.Storage.isPassageFullLoaded(p.id) ? '📝 完整題庫（點選即載）' : `📝 題庫：${qCount} 題`}</span>
+                      <span>${hasFullBank && !QXF.Storage.isPassageFullLoaded(p.id) ? '📝 完整題庫（點選即載）' : `📝 題庫：${qCount} 題`}</span>
                       <span style="color:${best !== null && best >= 85 ? 'var(--jade)' : 'var(--indigo-700)'};">
-                        ${best !== null ? `最高紀錄：${best}% ${best >= 85 ? '🏅' : ''}` : '尚未挑戰'}
+                        ${isUnrecorded ? (hasFullBank ? '全站試玩（不計分）' : '精選示範') : best !== null ? `最高紀錄：${best}% ${best >= 85 ? '🏅' : ''}` : '尚未挑戰'}
                       </span>
                     </div>
                     <div class="grid-3" style="gap:6px;">
@@ -1196,11 +1337,11 @@
         </div>
       `;
     } else if (state.hubTab === 'leaderboard') {
-      tabBody = renderLeaderboardTabHtml(user, myAnonId, isGuest);
+      tabBody = renderLeaderboardTabHtml(user, myAnonId, isUnrecorded);
     } else if (state.hubTab === 'badges') {
-      tabBody = renderHonorsHallHtml(user, myKey, honorsData, equippedBadgeId, isGuest);
+      tabBody = renderHonorsHallHtml(user, myKey, honorsData, equippedBadgeId, isUnrecorded);
     } else if (state.hubTab === 'mistakes') {
-      tabBody = renderMistakesTabHtml(myMistakes, isGuest);
+      tabBody = renderMistakesTabHtml(myMistakes, isUnrecorded);
     } else {
       tabBody = `
         <div class="card">
@@ -1231,9 +1372,25 @@
     }
 
     root.innerHTML = `
-      ${isGuest ? `
+      ${isTeacherPreview ? `
+        <div class="hint-panel mb-3" style="background:linear-gradient(135deg,#fffbeb,#fef3c7);border-color:#d97706;">
+          <div class="flex-between" style="gap:12px;">
+            <div>
+              🎭 <strong>${user.role === 'guest_teacher' ? '友校老師 — 學生視角全站體驗模式' : '教師學生視角全站體驗模式'}</strong>：
+              現正以完整學生介面試玩全部 <strong>12 篇高配題庫</strong>（六合一精讀、11 大題型、背默、自訂模擬卷及 60 秒極速賽），<strong>不寫入成績紀錄、不計分、不發獎勵，亦不影響任何學生金榜數據！</strong>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btnExitStudentPreview" style="white-space:nowrap;">
+              ← 返回${user.role === 'guest_teacher' ? '友校老師專區' : '老師管理後台'}
+            </button>
+          </div>
+        </div>
+      ` : isPassStudent ? `
+        <div class="hint-panel mb-3" style="background:linear-gradient(135deg,#eef2ff,#e0f2fe);border-color:#0284c7;">
+          🎟️ <strong>學生體驗通行碼模式（全套 12 篇完整開放）</strong>：你已解鎖全部 12 篇高配題庫、六合一精讀翻卡、背默及自訂限時模擬卷${user.expiresDate ? `（通行碼有效期至 <strong>${escapeHtml(user.expiresDate)}</strong>）` : ''}！本體驗模式<strong>不寫入雲端成績紀錄、不入本校龍門金榜</strong>；錯題重溫冊暫存於本裝置瀏覽器中。
+        </div>
+      ` : isDemoGuest ? `
         <div class="hint-panel mb-3">
-          🧭 <strong>訪客試玩模式（精選示範題）</strong>：你可自由試玩已開放 ${(QXF.CONFIG.PASSAGES || []).filter((p) => p.active).length} 篇指定篇章（${(QXF.CONFIG.PASSAGES || []).filter((p) => p.active).map((p) => p.title).join('、')}）精選示範題、60 秒極速賽，並可預覽全部 6 款師批榮譽狀及 ${myBadges.length} 枚專屬個人徽章設計！<strong>以本校／協作學校學生帳號登入即可解鎖後端完整大題庫（逾 530 題＋歷屆 DSE 真題）及登榜！</strong>
+          🧭 <strong>訪客試玩模式（精選示範題）</strong>：你可自由試玩全部 ${(QXF.CONFIG.PASSAGES || []).filter((p) => p.active).length} 篇指定篇章精選示範題、60 秒極速賽，並可預覽全部 6 款師批榮譽狀及 ${myBadges.length} 枚專屬個人徽章設計！<strong>以本校學生帳號或「🎟️ 體驗通行碼」登入即可解鎖全套 12 篇過千題完整題庫！</strong>
         </div>
       ` : `
         <div class="rank-banner">
@@ -1244,7 +1401,7 @@
                 <span class="rank-name-big">${escapeHtml(user.fullName)}</span>
                 <span class="rank-badge-gold">${rankInfo.current.icon} ${escapeHtml(rankInfo.current.title)}</span>
                 ${equippedBadge ? `<span class="equipped-tag">${equippedBadge.icon} ${escapeHtml(equippedBadge.name)}</span>` : ''}
-                <span class="badge" style="background:rgba(255,255,255,0.14);color:#e2e8f0;">${escapeHtml(user.className)} (${escapeHtml(user.classNo)}號)</span>
+                <span class="badge" style="background:rgba(255,255,255,0.14);color:#e2e8f0;">${isVipStudent ? '🌟 ' : ''}${escapeHtml(user.className)} (${escapeHtml(user.classNo)}號)</span>
               </div>
               <div class="rank-desc-line">${escapeHtml(rankInfo.current.desc)}</div>
               <div class="xp-bar-wrap"><div class="xp-bar-fill" style="width:${rankInfo.progressPct}%;"></div></div>
@@ -1257,8 +1414,8 @@
 
           <div class="rank-mini-stats">
             <div class="rank-mini-box">
-              <div class="val">${myRankIdx >= 0 ? `#${myRankIdx + 1}` : '--'}</div>
-              <div class="lbl">金榜名次</div>
+              <div class="val">${isVipStudent ? '🌟 VIP' : (myRankIdx >= 0 ? `#${myRankIdx + 1}` : '--')}</div>
+              <div class="lbl">${isVipStudent ? '專屬帳號' : '金榜名次'}</div>
             </div>
             <div class="rank-mini-box">
               <div class="val">🔥 ${honorsData.metrics.currentStreak || 0}天</div>
@@ -1274,6 +1431,11 @@
             </div>
           </div>
         </div>
+        ${isVipStudent ? `
+          <div class="hint-panel mb-3" style="font-size:0.86rem;background:#fefce8;border-color:#eab308;">
+            🌟 <strong>VIP 班專屬長期溫習帳號</strong>：你的全部學習紀錄、錯題重溫冊、科舉段位、個人榮譽狀及專屬徽章均已完整雲端保存！為保持校內榜單公平，VIP 班預設不列入本校龍門金榜及班際爭霸排名。
+          </div>
+        ` : ''}
       `}
 
       <div class="tabs">
@@ -1281,18 +1443,26 @@
         <button type="button" class="tab-btn ${state.hubTab === 'leaderboard' ? 'active' : ''}" data-htab="leaderboard">🏆 龍門金榜＆爭霸</button>
         <button type="button" class="tab-btn ${state.hubTab === 'badges' ? 'active' : ''}" data-htab="badges">🏅 榮譽狀＆專屬徽章 (${unlockedCount}/${myBadges.length})</button>
         <button type="button" class="tab-btn ${state.hubTab === 'mistakes' ? 'active' : ''}" data-htab="mistakes">📕 錯題重溫冊${myMistakes.length ? ` (${myMistakes.length})` : ''}</button>
-        ${!isGuest ? `<button type="button" class="tab-btn ${state.hubTab === 'history' ? 'active' : ''}" data-htab="history">📊 我的戰績</button>` : ''}
+        ${!isUnrecorded ? `<button type="button" class="tab-btn ${state.hubTab === 'history' ? 'active' : ''}" data-htab="history">📊 我的戰績</button>` : ''}
       </div>
 
       ${tabBody}
     `;
+
+    const exitPrevBtn = document.getElementById('btnExitStudentPreview');
+    if (exitPrevBtn) {
+      exitPrevBtn.onclick = () => {
+        state.teacherStudentPreview = false;
+        navigate(user.role === 'admin' ? 'super-admin' : user.role === 'teacher' ? 'general-teacher' : 'guest-teacher-hub');
+      };
+    }
 
     root.querySelectorAll('[data-htab]').forEach((btn) => {
       btn.onclick = () => { state.hubTab = btn.dataset.htab; renderStudentHub(root); };
     });
 
     const withAllPassages = async (btnEl, fn) => {
-      if (!isGuest && QXF.Storage.isTokenValid()) {
+      if (hasFullBank) {
         const oldText = btnEl ? btnEl.textContent : '';
         if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ 載入跨篇題庫…'; }
         const res = await QXF.Storage.ensureAllActivePassagesLoaded();
@@ -1303,7 +1473,7 @@
     };
 
     const withSinglePassage = async (pid, btnEl, fn) => {
-      if (!isGuest && QXF.Storage.isTokenValid() && !QXF.Storage.isPassageFullLoaded(pid)) {
+      if (hasFullBank && !QXF.Storage.isPassageFullLoaded(pid)) {
         const oldText = btnEl ? btnEl.textContent : '';
         if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ 載入中…'; }
         const res = await QXF.Storage.ensurePassageLoaded(pid);
@@ -1813,7 +1983,8 @@
       </div>
     `;
 
-    const nickEditorHtml = !isGuest ? `
+    const isVipUser = user && user.role === 'student' && QXF.Storage.isVipClass && QXF.Storage.isVipClass(user.className);
+    const nickEditorHtml = (!isGuest && !isVipUser) ? `
       <div class="lb-nick-bar mb-3">
         <div class="lb-nick-head">
           🔒 <strong>排行榜私隱保護（去識別化顯示）</strong>：金榜只公開自訂暱稱（未設定者顯示遮罩名如 <code>${escapeHtml(user.maskedName || 'XX心')}</code>）與班別，絕不公開真實全名、學號及電郵。
@@ -2139,7 +2310,7 @@
       if (state.qaKindFilter === 'past') return Boolean(q && q.pastPaper);
       return state.qaKindFilter === 'all' || q.kind === state.qaKindFilter;
     });
-    const isTeacherUser = state.user && (state.user.role === 'admin' || state.user.role === 'teacher');
+    const isTeacherUser = state.user && (state.user.role === 'admin' || state.user.role === 'teacher' || state.user.role === 'guest_teacher') && !state.teacherStudentPreview;
 
     root.innerHTML = `
       <div class="card mb-3">
@@ -2370,7 +2541,7 @@
 
     document.getElementById('btnBackToModes').onclick = () => {
       if (isTeacherUser) {
-        navigate(state.user.role === 'admin' ? 'super-admin' : 'general-teacher');
+        navigate(state.user.role === 'admin' ? 'super-admin' : state.user.role === 'teacher' ? 'general-teacher' : 'guest-teacher-hub');
       } else {
         navigate('passage-hub');
       }
@@ -3735,8 +3906,8 @@
     if (quitBtn) quitBtn.onclick = () => {
       stopTimers();
       state.quiz = null;
-      if (state.user && (state.user.role === 'admin' || state.user.role === 'teacher')) {
-        navigate(state.user.role === 'admin' ? 'super-admin' : 'general-teacher');
+      if (state.user && (state.user.role === 'admin' || state.user.role === 'teacher' || state.user.role === 'guest_teacher') && !state.teacherStudentPreview) {
+        navigate(state.user.role === 'admin' ? 'super-admin' : state.user.role === 'teacher' ? 'general-teacher' : 'guest-teacher-hub');
       } else {
         navigate(state.selectedPassageId ? 'passage-hub' : 'passage-select');
       }
@@ -4001,7 +4172,15 @@
     root.innerHTML = `
       <div class="card" style="max-width:780px;margin:0 auto;border-top:5px solid var(--gold);">
         <div style="text-align:center;">
-          <span class="badge badge-gold">${user.role === 'student' ? '✅ 戰績已同步至雲端龍門金榜' : '🧭 訪客體驗完成'}</span>
+          <span class="badge badge-gold">${
+            user.role === 'student'
+              ? (QXF.Storage.isVipClass && QXF.Storage.isVipClass(user.className) ? '✅ 戰績已儲存（VIP 專屬個人紀錄）' : '✅ 戰績已同步至雲端龍門金榜')
+              : (user.role === 'admin' || user.role === 'teacher')
+                ? '🎭 教師試玩完成（不寫入紀錄・不計獎勵）'
+                : (user.role === 'guest_student' || user.role === 'guest_teacher')
+                  ? '🎟️ 體驗通行碼試玩完成（不寫入紀錄・不入本校金榜）'
+                  : '🧭 訪客體驗完成'
+          }</span>
           ${quiz.assignmentId ? `<div class="mt-2"><span class="badge badge-jade" style="font-size:0.9rem;padding:6px 12px;">📌 已成功繳交老師指派測驗：「${escapeHtml(quiz.assignmentTitle || quiz.passageTitle)}」！</span></div>` : ''}
           ${quiz.timeLimitSec > 0 ? `
             <div class="mt-2">
@@ -4113,18 +4292,18 @@
       else startQuizSession(quiz.passageId, quiz.modeId);
     };
     document.getElementById('btnBackHub').onclick = () => {
-      if (state.user && (state.user.role === 'admin' || state.user.role === 'teacher')) {
-        navigate(state.user.role === 'admin' ? 'super-admin' : 'general-teacher');
+      if (state.user && (state.user.role === 'admin' || state.user.role === 'teacher' || state.user.role === 'guest_teacher') && !state.teacherStudentPreview) {
+        navigate(state.user.role === 'admin' ? 'super-admin' : state.user.role === 'teacher' ? 'general-teacher' : 'guest-teacher-hub');
         return;
       }
       state.hubTab = 'lessons';
       navigate('passage-select');
     };
     document.getElementById('btnGoLeaderboard').onclick = () => {
-      if (state.user && (state.user.role === 'admin' || state.user.role === 'teacher')) {
+      if (state.user && (state.user.role === 'admin' || state.user.role === 'teacher' || state.user.role === 'guest_teacher') && !state.teacherStudentPreview) {
         if (state.user.role === 'admin') state.adminTab = 'leaderboard';
-        else state.teacherTab = 'leaderboard';
-        navigate(state.user.role === 'admin' ? 'super-admin' : 'general-teacher');
+        else if (state.user.role === 'teacher') state.teacherTab = 'leaderboard';
+        navigate(state.user.role === 'admin' ? 'super-admin' : state.user.role === 'teacher' ? 'general-teacher' : 'guest-teacher-hub');
         return;
       }
       state.hubTab = 'leaderboard';
@@ -4198,14 +4377,26 @@
   function renderDashboardRefreshHtml() {
     const lastTs = QXF.Storage.getAdminLastSyncedAt ? QXF.Storage.getAdminLastSyncedAt() : 0;
     return `
-      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;">
-        <button type="button" class="btn btn-gold btn-sm" id="btnDashboardRefresh" style="white-space:nowrap;font-weight:800;box-shadow:0 2px 8px rgba(180,83,9,0.22);">🔄 刷新最新數據</button>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0;">
+        <div class="flex-gap" style="gap:8px;justify-content:flex-end;">
+          <button type="button" class="btn btn-primary btn-sm" id="btnEnterStudentPreview" style="white-space:nowrap;font-weight:800;">🎭 學生視角試玩（不計分）</button>
+          <button type="button" class="btn btn-gold btn-sm" id="btnDashboardRefresh" style="white-space:nowrap;font-weight:800;box-shadow:0 2px 8px rgba(180,83,9,0.22);">🔄 刷新最新數據</button>
+        </div>
         <span class="text-muted" id="dashboardSyncTime" style="font-size:0.78rem;white-space:nowrap;">🕒 最後更新：${escapeHtml(formatSyncClock(lastTs))}</span>
       </div>
     `;
   }
 
   function bindDashboardRefreshBtn(root, rerenderFn) {
+    const prevBtn = document.getElementById('btnEnterStudentPreview');
+    if (prevBtn) {
+      prevBtn.onclick = () => {
+        state.teacherStudentPreview = true;
+        state.hubTab = 'lessons';
+        toast('🎭 已切換至「學生視角全站體驗」（全套 12 篇開放｜不寫入紀錄・不計獎勵）。');
+        navigate('passage-select');
+      };
+    }
     const btn = document.getElementById('btnDashboardRefresh');
     if (!btn) return;
     btn.onclick = async () => {
@@ -5601,7 +5792,8 @@
     const pid = state.bankPassageId;
     const isOnBankTab =
       (state.view === 'super-admin' && state.adminTab === 'bank') ||
-      (state.view === 'general-teacher' && state.teacherTab === 'bank');
+      (state.view === 'general-teacher' && state.teacherTab === 'bank') ||
+      (state.view === 'guest-teacher-hub');
 
     if (isOnBankTab && QXF.Storage.isTokenValid() && !QXF.Storage.isPassageFullLoaded(pid) && state.bankLoadingPid !== pid) {
       state.bankLoadingPid = pid;
@@ -6097,8 +6289,8 @@
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label">班別</label>
-              <input class="input" id="admStuClass" placeholder="如 4T" value="4T" />
+              <label class="form-label">班別（親友長期溫習填 VIP）</label>
+              <input class="input" id="admStuClass" placeholder="如 4T 或 VIP" value="4T" />
             </div>
             <div class="form-group">
               <label class="form-label">學號</label>
@@ -6116,6 +6308,9 @@
             </div>
           </div>
           <button type="button" class="btn btn-primary" id="btnAdmAddStudent">新增／更新學生</button>
+          <div class="hint-panel mt-2" style="font-size:0.8rem;margin-bottom:0;">
+            🌟 <strong>VIP 親友班貼士：</strong>班別填 <code>VIP</code> 即開立專屬長期溫習帳號（保留個人紀錄、錯題冊、榮譽狀與徽章，<strong>預設不入本校龍門金榜及班際爭霸</strong>）；電郵只需含 5 位尾數（如 <code>vip12345@vip.hk</code> → 密碼 <code>12345</code>）。
+          </div>
         </div>
 
         <div class="card-subtle">
@@ -6199,19 +6394,83 @@
   }
 
   function renderAdminSettingsHtml(settings) {
+    const gp = QXF.Storage.getGuestPassConfig ? QXF.Storage.getGuestPassConfig() : { studentCode: '', studentExpiresAt: '', teacherCode: '', teacherExpiresAt: '' };
+    const todayHk = QXF.Honors ? QXF.Honors.getHkDateStr() : new Date().toISOString().slice(0, 10);
+    const statusBadge = (code, exp) => {
+      if (!code) return '<span class="badge badge-muted">⛔ 未啟用</span>';
+      if (exp && todayHk > exp) return `<span class="badge badge-crimson">⏰ 已於 ${escapeHtml(exp)} 到期</span>`;
+      return exp ? `<span class="badge badge-jade">✅ 生效中（至 ${escapeHtml(exp)}）</span>` : '<span class="badge badge-jade">✅ 生效中（不設限期）</span>';
+    };
     return `
-      <div class="card-subtle" style="max-width:780px;">
-        <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">☁️ Google Drive 試算表雲端即時同步</h3>
-        <div class="form-group">
-          <label class="form-label">Google Apps Script Web App 網址</label>
-          <input class="input" id="setSyncEndpoint" type="url" value="${escapeHtml(settings.syncEndpoint || '')}" placeholder="https://script.google.com/macros/s/.../exec" />
+      <div class="grid-2" style="align-items:start;">
+        <div class="card-subtle">
+          <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">🎟️ 限時體驗通行碼（親友子女／友校老師）</h3>
+          <p class="text-muted" style="margin-top:0;font-size:0.84rem;">
+            由後端 <code>ScriptProperties</code> 安全保存（GitHub 零明文）。留空通行碼代表停用；設定到期日則逾期自動失效。
+          </p>
+
+          <div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px;background:#fff;margin-bottom:12px;">
+            <div class="flex-between mb-1">
+              <strong style="color:var(--indigo-900);">🎓 學生體驗碼（親友子女／友校學生）</strong>
+              ${statusBadge(gp.studentCode, gp.studentExpiresAt)}
+            </div>
+            <div class="grid-2" style="gap:8px;">
+              <div class="form-group" style="margin-bottom:6px;">
+                <label class="form-label" style="font-size:0.8rem;">通行碼（4–24 位英數）</label>
+                <input class="input" id="gpStudentCode" value="${escapeHtml(gp.studentCode || '')}" placeholder="如 FRIEND2026（留空停用）" style="text-transform:uppercase;" />
+              </div>
+              <div class="form-group" style="margin-bottom:6px;">
+                <label class="form-label" style="font-size:0.8rem;">有效日期（含當日・留空不限期）</label>
+                <input class="input" id="gpStudentExp" type="date" value="${escapeHtml(gp.studentExpiresAt || '')}" />
+              </div>
+            </div>
+            <div class="flex-gap" style="gap:6px;">
+              <button type="button" class="btn btn-outline btn-sm gp-quick-exp" data-target="gpStudentExp" data-days="7">+7 天</button>
+              <button type="button" class="btn btn-outline btn-sm gp-quick-exp" data-target="gpStudentExp" data-days="30">+30 天</button>
+              <button type="button" class="btn btn-outline btn-sm gp-quick-exp" data-target="gpStudentExp" data-days="0">不限期</button>
+              <button type="button" class="btn btn-outline btn-sm gp-copy-share" data-kind="student">📋 複製分享訊息</button>
+            </div>
+          </div>
+
+          <div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px;background:#fff;margin-bottom:12px;">
+            <div class="flex-between mb-1">
+              <strong style="color:var(--indigo-900);">🏫 友校老師體驗碼（全套題庫＋學生視角・零本校私隱）</strong>
+              ${statusBadge(gp.teacherCode, gp.teacherExpiresAt)}
+            </div>
+            <div class="grid-2" style="gap:8px;">
+              <div class="form-group" style="margin-bottom:6px;">
+                <label class="form-label" style="font-size:0.8rem;">通行碼（4–24 位英數）</label>
+                <input class="input" id="gpTeacherCode" value="${escapeHtml(gp.teacherCode || '')}" placeholder="如 SHARE2026（留空停用）" style="text-transform:uppercase;" />
+              </div>
+              <div class="form-group" style="margin-bottom:6px;">
+                <label class="form-label" style="font-size:0.8rem;">有效日期（含當日・留空不限期）</label>
+                <input class="input" id="gpTeacherExp" type="date" value="${escapeHtml(gp.teacherExpiresAt || '')}" />
+              </div>
+            </div>
+            <div class="flex-gap" style="gap:6px;">
+              <button type="button" class="btn btn-outline btn-sm gp-quick-exp" data-target="gpTeacherExp" data-days="7">+7 天</button>
+              <button type="button" class="btn btn-outline btn-sm gp-quick-exp" data-target="gpTeacherExp" data-days="30">+30 天</button>
+              <button type="button" class="btn btn-outline btn-sm gp-quick-exp" data-target="gpTeacherExp" data-days="0">不限期</button>
+              <button type="button" class="btn btn-outline btn-sm gp-copy-share" data-kind="teacher">📋 複製分享訊息</button>
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-primary" id="btnSaveGuestPass">💾 儲存體驗通行碼設定</button>
         </div>
-        <div class="flex-gap">
-          <button type="button" class="btn btn-jade" id="btnSaveSyncUrl">儲存並啟用同步</button>
-          <button type="button" class="btn btn-outline" id="btnPullCloud">☁️ 重新整理後台名單與成績</button>
-        </div>
-        <div class="hint-panel mt-3" style="font-size:0.84rem;margin-bottom:0;">
-          🔒 <strong>密碼安全保護備忘：</strong>超級管理員密碼（<code>SUPER_ADMIN_PIN</code>）與一般老師密碼（<code>TEACHER_SHARED_PIN</code>）均存於 Apps Script 後端 <code>ScriptProperties</code>，前端與 GitHub 零明文存放。如需更改密碼，請於 Google 試算表選單「🏆 強攻十二篇管理 → 🔑 更改超級管理員密碼」或 Apps Script 專案設定操作。
+
+        <div class="card-subtle">
+          <h3 class="text-serif" style="margin-top:0;color:var(--indigo-900);">☁️ Google Drive 試算表雲端即時同步</h3>
+          <div class="form-group">
+            <label class="form-label">Google Apps Script Web App 網址</label>
+            <input class="input" id="setSyncEndpoint" type="url" value="${escapeHtml(settings.syncEndpoint || '')}" placeholder="https://script.google.com/macros/s/.../exec" />
+          </div>
+          <div class="flex-gap">
+            <button type="button" class="btn btn-jade" id="btnSaveSyncUrl">儲存並啟用同步</button>
+            <button type="button" class="btn btn-outline" id="btnPullCloud">☁️ 重新整理後台名單與成績</button>
+          </div>
+          <div class="hint-panel mt-3" style="font-size:0.84rem;margin-bottom:0;">
+            🔒 <strong>密碼安全保護備忘：</strong>超級管理員密碼（<code>SUPER_ADMIN_PIN</code>）、一般老師密碼（<code>TEACHER_SHARED_PIN</code>）及體驗通行碼（<code>GUEST_PASS_CONFIG</code>）均存於 Apps Script 後端 <code>ScriptProperties</code>，前端與 GitHub 零明文存放。
+          </div>
         </div>
       </div>
     `;
@@ -6424,6 +6683,50 @@
       };
     });
 
+    const saveGpBtn = document.getElementById('btnSaveGuestPass');
+    if (saveGpBtn) {
+      root.querySelectorAll('.gp-quick-exp').forEach((qbtn) => {
+        qbtn.onclick = () => {
+          const el = document.getElementById(qbtn.dataset.target);
+          if (!el) return;
+          const days = Number(qbtn.dataset.days || 0);
+          el.value = days > 0 ? getDefaultHkDateOffset(days) : '';
+        };
+      });
+      root.querySelectorAll('.gp-copy-share').forEach((cbtn) => {
+        cbtn.onclick = async () => {
+          const isTch = cbtn.dataset.kind === 'teacher';
+          const code = (document.getElementById(isTch ? 'gpTeacherCode' : 'gpStudentCode').value || '').trim().toUpperCase();
+          const exp = (document.getElementById(isTch ? 'gpTeacherExp' : 'gpStudentExp').value || '').trim();
+          if (!code) { toast('請先輸入並儲存通行碼再複製分享訊息！'); return; }
+          const url = window.location.origin + window.location.pathname;
+          const label = isTch ? '友校老師體驗碼（可觀摩全套 12 篇題庫答案與學生介面）' : '學生體驗碼（可全站試用 12 篇高配題庫與精讀翻卡）';
+          const text = `【《強心法 之 強攻十二篇》HKDSE 溫習殿堂】\n網址：${url}\n登入方式：按首頁「🎟️ 體驗通行碼登入」\n${label}：${code}\n有效期：${exp ? exp + ' 止' : '不設限期'}`;
+          try {
+            await navigator.clipboard.writeText(text);
+            toast('📋 已複製體驗通行碼分享訊息，可直接貼上 WhatsApp／電郵傳送！');
+          } catch (e) {
+            window.prompt('請複製以下分享訊息：', text);
+          }
+        };
+      });
+      saveGpBtn.onclick = async () => {
+        saveGpBtn.disabled = true;
+        saveGpBtn.textContent = '⏳ 儲存中……';
+        const res = await QXF.Storage.saveGuestPassConfig({
+          studentCode: document.getElementById('gpStudentCode').value,
+          studentExpiresAt: document.getElementById('gpStudentExp').value,
+          teacherCode: document.getElementById('gpTeacherCode').value,
+          teacherExpiresAt: document.getElementById('gpTeacherExp').value
+        });
+        saveGpBtn.disabled = false;
+        saveGpBtn.textContent = '💾 儲存體驗通行碼設定';
+        if (!res || !res.ok) { toast((res && res.error) || '儲存體驗通行碼失敗。'); return; }
+        toast('✅ 已成功儲存限時體驗通行碼設定！');
+        renderSuperAdmin(root);
+      };
+    }
+
     const saveSyncBtn = document.getElementById('btnSaveSyncUrl');
     if (saveSyncBtn) saveSyncBtn.onclick = () => {
       QXF.Storage.updateSettings({ syncEndpoint: document.getElementById('setSyncEndpoint').value.trim() });
@@ -6448,6 +6751,7 @@
     const logoutToHome = () => {
       QXF.Storage.clearSession();
       state.user = null;
+      state.teacherStudentPreview = false;
       state.historyStack = [];
       navigate('home', false);
     };
@@ -6479,7 +6783,7 @@
     document.getElementById('modalBackdrop').onclick = (e) => { if (e.target.id === 'modalBackdrop') closeModal(); };
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=32').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=33').then((reg) => {
         try { reg.update(); } catch (e) {}
       }).catch(() => {});
     }
