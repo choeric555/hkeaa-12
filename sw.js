@@ -1,4 +1,4 @@
-const CACHE_NAME = 'qxf-12-passages-v33';
+const CACHE_NAME = 'qxf-12-passages-v34';
 const ASSETS = [
   './',
   './index.html',
