@@ -9,6 +9,7 @@
     DEFAULT_SYNC_ENDPOINT: 'https://script.google.com/macros/s/AKfycbwMmUSwnlv_FPSzJjh2CZcOi8EWyP25cf2VPxdLNXl1AyUNqyvIbEkWQbb_M4bgp0hGYw/exec', // 已連接 Google Drive 龍虎榜與成績庫試算表
     DEFAULT_YEARS: ['2026-2027', '2025-2026', '2027-2028'],
     DEFAULT_CLASSES: [
+      'VIP',
       '4H', '4M', '4S', '4T', '5H', '5M', '5S', '5T', '6H', '6M', '6S', '6T',
       'WSC4A', 'WSC4B', 'WSC4C', 'WSC4D',
       'WSC5A', 'WSC5B', 'WSC5C', 'WSC5D',
