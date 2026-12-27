@@ -446,18 +446,18 @@
   // =========================================================================
   function renderHome(root) {
     const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active);
-    const APP_VERSION = 'ver 33';
+    const APP_VERSION = 'ver 34';
     root.innerHTML = `
       <div class="home-wrap">
         <section class="home-hero">
-          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=33" alt="魁" class="crest-kui-img" /></div>
+          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=34" alt="魁" class="crest-kui-img" /></div>
           <div class="home-kicker">⚔️ HKDSE 中國語文科卷一甲部 ・ 龍門金榜奪星殿</div>
           <h1 class="home-title">強心法 <span class="accent">之</span> 強攻十二篇</h1>
           <p class="home-creator">創建者：Y K Cho <span style="opacity:0.78;font-weight:600;margin-left:6px;">・ ${APP_VERSION}</span></p>
 
           <div class="home-intro">
             <p>🎯 <strong>設計宗旨：</strong>專為香港高中同學打造的十二篇全齊跨平台溫習殿堂！內設<strong>「六合一精讀溫習工具箱」</strong>（文白對照、文章結構圖、互動字詞及內容翻卡、短長答三層溫習指引），並緊貼 2018–2026 年 HKDSE 考評局擬題模式，結合<strong>詞解、句譯、三項判斷、填表、短長答實戰、原文背誦默寫（單字拼句・逐格默）、自訂限時模擬卷</strong>及<strong>60 秒極速強攻賽</strong>，溫習與操練一應俱全。</p>
-            <p>👑 <strong>使用方法：</strong>先點擊下方「學生登入」或「訪客試玩」進入殿堂；每完成挑戰即可累積功名積分、衝擊<strong>去識別化龍門金榜</strong>、解鎖 6 款師批認證<strong>個人榮譽狀</strong>及 ${(QXF.Honors ? QXF.Honors.BADGES : QXF.CONFIG.BADGES).length} 枚<strong>專屬個人榮譽徽章</strong>！</p>
+            <p>👑 <strong>使用方法：</strong>先點擊下方「學生登入」或「訪客試玩」進入殿堂；每完成挑戰即可累積功名積分、衝擊<strong>龍門金榜</strong>、解鎖 6 款師批認證<strong>個人榮譽狀</strong>及 ${(QXF.Honors ? QXF.Honors.BADGES : QXF.CONFIG.BADGES).length} 枚<strong>專屬個人榮譽徽章</strong>！</p>
           </div>
 
           <div class="role-grid-two">
@@ -478,7 +478,7 @@
 
           <div class="home-teacher-footer" style="display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;">
             <button type="button" class="btn-teacher-pill" id="btnRoleGuestPass" style="border-color:rgba(245,200,66,0.65);color:#fde68a;">
-              🎟️ 體驗通行碼登入（親友／友校老師）
+              🎟️ VIP 體驗通行碼登入
             </button>
             <button type="button" class="btn-teacher-pill" id="btnRoleTeacher">
               🔒 老師管理後台
@@ -6701,7 +6701,7 @@
           if (!code) { toast('請先輸入並儲存通行碼再複製分享訊息！'); return; }
           const url = window.location.origin + window.location.pathname;
           const label = isTch ? '友校老師體驗碼（可觀摩全套 12 篇題庫答案與學生介面）' : '學生體驗碼（可全站試用 12 篇高配題庫與精讀翻卡）';
-          const text = `【《強心法 之 強攻十二篇》HKDSE 溫習殿堂】\n網址：${url}\n登入方式：按首頁「🎟️ 體驗通行碼登入」\n${label}：${code}\n有效期：${exp ? exp + ' 止' : '不設限期'}`;
+          const text = `【《強心法 之 強攻十二篇》HKDSE 溫習殿堂】\n網址：${url}\n登入方式：按首頁「🎟️ VIP 體驗通行碼登入」\n${label}：${code}\n有效期：${exp ? exp + ' 止' : '不設限期'}`;
           try {
             await navigator.clipboard.writeText(text);
             toast('📋 已複製體驗通行碼分享訊息，可直接貼上 WhatsApp／電郵傳送！');
@@ -6783,7 +6783,7 @@
     document.getElementById('modalBackdrop').onclick = (e) => { if (e.target.id === 'modalBackdrop') closeModal(); };
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=33').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=34').then((reg) => {
         try { reg.update(); } catch (e) {}
       }).catch(() => {});
     }
