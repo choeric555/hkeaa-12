@@ -20,7 +20,16 @@
       .replace(/具|俱/g, '具')
       .replace(/溫|温/g, '溫')
       .replace(/為|爲/g, '為')
-      .replace(/説|說/g, '說');
+      .replace(/説|說/g, '說')
+      .replace(/悽|凄/g, '凄')
+      .replace(/煖|暖/g, '暖')
+      .replace(/箇|個/g, '個')
+      .replace(/卻|却/g, '卻')
+      .replace(/迴|回/g, '回')
+      .replace(/捲|卷/g, '捲')
+      .replace(/尊|樽/g, '尊')
+      .replace(/歎|嘆/g, '歎')
+      .replace(/捨|舍/g, '舍');
   }
 
   function levenshtein(a, b) {
@@ -48,16 +57,17 @@
     let rawScore = 0;
 
     (rubricPoints || []).forEach((pt) => {
+      const lbl = pt.label || pt.point || '評分要點';
       const kws = pt.keywords || [];
       const matchedCount = kws.filter((kw) => normAns.includes(normalizeTextForMatch(kw))).length;
       const scoreVal = Number(pt.score || 1);
       if (matchedCount >= 1) {
-        hit.push(pt.label);
+        hit.push(lbl);
         rawScore += scoreVal;
-        breakdown.push({ label: pt.label, score: scoreVal, hit: true });
+        breakdown.push({ label: lbl, score: scoreVal, hit: true });
       } else {
-        missed.push(pt.label);
-        breakdown.push({ label: pt.label, score: scoreVal, hit: false });
+        missed.push(lbl);
+        breakdown.push({ label: lbl, score: scoreVal, hit: false });
       }
     });
 
@@ -100,7 +110,10 @@
         const modelLines = [];
 
         const choiceMap = {};
-        (question.choices || []).forEach((c) => {
+        const choiceList = (Array.isArray(question.choices) && question.choices.length)
+          ? question.choices
+          : [{ key: 'A', label: '正確' }, { key: 'B', label: '錯誤' }, { key: 'C', label: '無從判斷' }];
+        choiceList.forEach((c) => {
           choiceMap[c.key] = c.label;
         });
 
@@ -166,8 +179,15 @@
       if (type === 'fill') {
         const raw = String(studentResponse || '').trim();
         const normAns = normalizeTextForMatch(raw);
-        const matched = (question.acceptedAnswers || []).some((acc) => {
+        let accList = Array.isArray(question.acceptedAnswers) && question.acceptedAnswers.length
+          ? question.acceptedAnswers
+          : (Array.isArray(question.acceptableAnswers) && question.acceptableAnswers.length ? question.acceptableAnswers : []);
+        if (!accList.length && question.modelAnswer) {
+          accList = String(question.modelAnswer).replace(/（[^）]*）|\([^)]*\)/g, '').split(/[／\/、；;]|或/).map((s) => s.trim()).filter(Boolean);
+        }
+        const matched = Boolean(normAns) && accList.some((acc) => {
           const normAcc = normalizeTextForMatch(acc);
+          if (!normAcc) return false;
           return normAns === normAcc || (normAns.length >= 2 && normAcc.length >= 2 && (normAns.includes(normAcc) || normAcc.includes(normAns)));
         });
         const score = matched ? question.maxScore : 0;
@@ -183,14 +203,14 @@
             : '暫未命中標準語譯，別緊要，對照評分參考記下準確用詞即可！',
           hitPoints: matched ? [`準確寫出關鍵語譯「${raw}」`] : [],
           missedPoints: matched ? [] : [`建議作答：「${question.modelAnswer}」`],
-          learningPoint: question.learningPoint || ''
+          learningPoint: question.learningPoint || question.explanation || ''
         };
       }
 
-      // 5. DSE 原文摘錄題（錯字／缺字／增字扣 1 分）
+      // 5. DSE 原文摘錄題（錯字／缺字／增字扣 1 分，支援常見香港異體字寬容）
       if (type === 'quote') {
         const raw = String(studentResponse || '').trim();
-        const normStudent = stripPunctAndSpace(raw);
+        const normStudent = normalizeTextForMatch(raw);
         if (!normStudent) {
           return {
             score: 0,
@@ -202,10 +222,13 @@
             praise: '尚未作答，可先利用「拆題步驟提示」回想課文句子！',
             hitPoints: [],
             missedPoints: ['未填寫原文句子'],
-            learningPoint: question.learningPoint || ''
+            learningPoint: question.learningPoint || question.explanation || ''
           };
         }
-        const candidates = (question.acceptedAnswers || [stripPunctAndSpace(question.modelAnswer)]).map(stripPunctAndSpace);
+        const rawCands = (Array.isArray(question.acceptedAnswers) && question.acceptedAnswers.length)
+          ? question.acceptedAnswers
+          : (Array.isArray(question.acceptableAnswers) && question.acceptableAnswers.length ? question.acceptableAnswers : [question.modelAnswer]);
+        const candidates = rawCands.map(normalizeTextForMatch).filter(Boolean);
         let bestDist = Infinity;
         candidates.forEach((cand) => {
           const d = levenshtein(normStudent, cand);
@@ -233,7 +256,7 @@
                 : `共出現 ${bestDist} 處錯字、漏字或增字；依 DSE 摘錄題評分原則未能得分，建議比對原文重新默寫一次。`,
           hitPoints: bestDist === 0 ? ['原文摘錄完全準確，零錯字缺字'] : bestDist === 1 ? ['句子大意與結構正確'] : [],
           missedPoints: bestDist === 0 ? [] : ['請細心核對每一個漢字（包括通假字與虛詞如「之」「則」「而」）'],
-          learningPoint: question.learningPoint || ''
+          learningPoint: question.learningPoint || question.explanation || ''
         };
       }
 

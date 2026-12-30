@@ -446,11 +446,11 @@
   // =========================================================================
   function renderHome(root) {
     const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active);
-    const APP_VERSION = 'ver 35';
+    const APP_VERSION = 'ver 36';
     root.innerHTML = `
       <div class="home-wrap">
         <section class="home-hero">
-          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=35" alt="魁" class="crest-kui-img" /></div>
+          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=36" alt="魁" class="crest-kui-img" /></div>
           <div class="home-kicker">⚔️ HKDSE 中國語文科卷一甲部 ・ 龍門金榜奪星殿</div>
           <h1 class="home-title">強心法 <span class="accent">之</span> 強攻十二篇</h1>
           <p class="home-creator">創建者：Y K Cho <span style="opacity:0.78;font-weight:600;margin-left:6px;">・ ${APP_VERSION}</span></p>
@@ -6783,7 +6783,7 @@
     document.getElementById('modalBackdrop').onclick = (e) => { if (e.target.id === 'modalBackdrop') closeModal(); };
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=35').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=36').then((reg) => {
         try { reg.update(); } catch (e) {}
       }).catch(() => {});
     }
