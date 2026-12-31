@@ -64,6 +64,7 @@
     asnFilterStatus: 'ALL',
     asnDraftTargetType: 'class',
     asnDraftStuClassFilter: 'ALL',
+    asnDraftUnits: ['yueyang'],
     asnShowCreateForm: false,
     customMock: {
       selectedUnits: ['yueyang'],
@@ -446,11 +447,11 @@
   // =========================================================================
   function renderHome(root) {
     const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active);
-    const APP_VERSION = 'ver 36';
+    const APP_VERSION = 'ver 37';
     root.innerHTML = `
       <div class="home-wrap">
         <section class="home-hero">
-          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=36" alt="魁" class="crest-kui-img" /></div>
+          <div class="crest-large crest-img-wrap"><img src="icons/crest-kui-gold.png?v=37" alt="魁" class="crest-kui-img" /></div>
           <div class="home-kicker">⚔️ HKDSE 中國語文科卷一甲部 ・ 龍門金榜奪星殿</div>
           <h1 class="home-title">強心法 <span class="accent">之</span> 強攻十二篇</h1>
           <p class="home-creator">創建者：Y K Cho <span style="opacity:0.78;font-weight:600;margin-left:6px;">・ ${APP_VERSION}</span></p>
@@ -1211,8 +1212,8 @@
                     </div>
                     <h4 class="text-serif" style="margin:4px 0;color:var(--indigo-900);font-size:1.05rem;">${escapeHtml(asn.title)}</h4>
                     <div class="text-muted" style="font-size:0.82rem;">
-                      範圍：${escapeHtml(asn.passageTitle)} ・ ${escapeHtml(asn.modeTitle)}${asn.questionCount ? `（${asn.questionCount} 題）` : ''}${asn.pastOnly ? '・🏛️ 歷屆真題' : ''}<br />
-                      派發老師：${escapeHtml(asn.createdBy || '老師')} ｜ ${asn.maxAttempts > 0 ? `限考 ${asn.maxAttempts} 次` : '不限次數'}（${asn.scoringRule === 'first' ? '採計首考分' : '採計最高分'}）
+                      範圍：${escapeHtml(asn.passageTitle)} ・ ${escapeHtml(asn.modeTitle)}（${asn.questionCount > 0 ? `${asn.questionCount} 題` : '全部題目'}${asn.timeLimitMin > 0 ? `・⏱️ 限時 ${asn.timeLimitMin} 分鐘` : ''}）${asn.pastOnly ? '・🏛️ 歷屆真題' : ''}<br />
+                      派發老師：${escapeHtml(asn.createdBy || '老師')} ｜ ${asn.drawMode === 'random' ? '🎲 隨機抽題' : '🔒 全班同卷'} ｜ ${asn.maxAttempts > 0 ? `限考 ${asn.maxAttempts} 次` : '不限次數'}（${asn.scoringRule === 'first' ? '採計首考分' : '採計最高分'}）
                     </div>
                     ${done && chosenRec ? `
                       <div class="mt-2" style="font-size:0.86rem;color:#065f46;font-weight:700;">
@@ -1508,10 +1509,13 @@
       btn.onclick = () => {
         const asn = QXF.Storage.getMyAssignments().find((a) => a.id === btn.dataset.asnId);
         if (!asn) { toast('找不到此測驗任務，請重新整理。'); return; }
-        if (asn.passageId === 'cross') {
+        const basePids = Array.isArray(asn.unitIds) && asn.unitIds.length
+          ? Array.from(new Set(asn.unitIds.map((u) => String(u).split(':')[0]).filter(Boolean)))
+          : (asn.passageId === 'cross' ? [] : [asn.passageId]);
+        if (asn.passageId === 'cross' || basePids.length !== 1) {
           withAllPassages(btn, () => startAssignmentQuiz(asn));
         } else {
-          withSinglePassage(asn.passageId, btn, () => startAssignmentQuiz(asn));
+          withSinglePassage(basePids[0], btn, () => startAssignmentQuiz(asn));
         }
       };
     });
@@ -3067,42 +3071,99 @@
     });
   }
 
-  // ---- 啟動老師指派限期測驗（同份任務固定題目集以保公平，選項按人隨機洗牌防偷望） ----
+  // ---- 啟動老師指派限期測驗（支援多篇／分首自由複選、限時倒數自動收卷，及「各人隨機防抄襲／全班統一試題」） ----
   function startAssignmentQuiz(asn) {
     if (!asn) return;
     const objectiveModes = ['vocab-mc', 'vocab-fill', 'trans-mc', 'analysis-mc', 'analysis-fill'];
+    const allModes = MODE_META.map((m) => m.id);
+    const allUnits = getSelectableExamUnits();
     let pool = [];
+    const seenKeys = new Set();
 
-    const collectFromPassage = (pid) => {
+    const pushUnique = (pid, mid, q, tag) => {
+      if (!q) return;
+      const key = `${pid}:${q.id || q.prompt}`;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      const p = QXF.DATA && QXF.DATA[pid];
+      pool.push(Object.assign({}, q, {
+        _tag: tag || (p ? p.title : pid),
+        _passageId: pid,
+        _passageTitle: p ? p.title : pid,
+        _modeId: mid || q._modeId || asn.modeId
+      }));
+    };
+
+    const collectFromPassage = (pid, allowedSubKeys, unitLabelMap) => {
       const p = QXF.DATA && QXF.DATA[pid];
       if (!p || !p.questions) return;
-      const tag = p.title || pid;
+      const filterMatch = (q) => {
+        if (!allowedSubKeys || !allowedSubKeys.length) return { ok: true, tag: p.title || pid };
+        const qSubs = getQuestionSubtopics(pid, q);
+        const hitSub = qSubs.find((s) => allowedSubKeys.includes(s));
+        if (!hitSub) return { ok: false, tag: '' };
+        return { ok: true, tag: (unitLabelMap && unitLabelMap[hitSub]) || p.title || pid };
+      };
+
       if (asn.modeId === 'past-paper') {
         getPassagePastPaperQuestions(p).forEach((q) => {
-          pool.push(Object.assign({}, q, { _tag: tag, _passageId: pid, _passageTitle: p.title }));
+          const m = filterMatch(q);
+          if (m.ok) pushUnique(pid, q._modeId || 'past-paper', q, m.tag);
         });
       } else if (asn.modeId === 'objective-mix') {
         objectiveModes.forEach((mid) => {
           (p.questions[mid] || []).forEach((q) => {
-            pool.push(Object.assign({}, q, { _tag: tag, _passageId: pid, _passageTitle: p.title, _modeId: mid }));
+            const m = filterMatch(q);
+            if (m.ok) pushUnique(pid, mid, q, m.tag);
+          });
+        });
+      } else if (asn.modeId === 'all-mix') {
+        allModes.forEach((mid) => {
+          (p.questions[mid] || []).forEach((q) => {
+            const m = filterMatch(q);
+            if (m.ok) pushUnique(pid, mid, q, m.tag);
           });
         });
       } else {
         (p.questions[asn.modeId] || []).forEach((q) => {
-          pool.push(Object.assign({}, q, { _tag: tag, _passageId: pid, _passageTitle: p.title, _modeId: asn.modeId }));
+          const m = filterMatch(q);
+          if (m.ok) pushUnique(pid, asn.modeId, q, m.tag);
         });
       }
     };
 
-    if (asn.passageId === 'cross') {
-      (QXF.CONFIG.PASSAGES || []).filter((p) => p.active).map((p) => p.id).forEach(collectFromPassage);
+    const unitIds = Array.isArray(asn.unitIds) ? asn.unitIds.filter(Boolean) : [];
+    const showTagOnPrompt = unitIds.length > 1 || (unitIds.length === 1 && unitIds[0].includes(':')) || asn.passageId === 'cross';
+
+    if (unitIds.length > 0) {
+      const byPid = new Map();
+      const labelMapByPid = new Map();
+      unitIds.forEach((uid) => {
+        const uObj = allUnits.find((x) => x.unitId === uid);
+        const parts = String(uid).split(':');
+        const pid = parts[0];
+        const subKey = parts[1] || null;
+        if (!byPid.has(pid)) byPid.set(pid, []);
+        if (!labelMapByPid.has(pid)) labelMapByPid.set(pid, {});
+        if (subKey) {
+          byPid.get(pid).push(subKey);
+          labelMapByPid.get(pid)[subKey] = uObj ? `${uObj.icon} ${uObj.label}` : subKey;
+        } else {
+          byPid.set(pid, null); // full passage
+        }
+      });
+      byPid.forEach((subKeys, pid) => {
+        collectFromPassage(pid, subKeys, labelMapByPid.get(pid));
+      });
+    } else if (asn.passageId === 'cross') {
+      (QXF.CONFIG.PASSAGES || []).filter((p) => p.active).map((p) => p.id).forEach((pid) => collectFromPassage(pid, null, null));
       if (QXF.DATA && QXF.DATA['cross-past'] && QXF.DATA['cross-past'].questions) {
         (QXF.DATA['cross-past'].questions['analysis-mc'] || []).forEach((q) => {
-          pool.push(Object.assign({}, q, { _tag: '🏛️ 跨篇歷屆真題', _passageId: 'cross-past', _passageTitle: '跨篇歷屆真題', _modeId: 'analysis-mc' }));
+          pushUnique('cross-past', 'analysis-mc', q, '🏛️ 跨篇歷屆真題');
         });
       }
     } else {
-      collectFromPassage(asn.passageId);
+      collectFromPassage(asn.passageId, null, null);
     }
 
     if (asn.pastOnly) {
@@ -3115,19 +3176,22 @@
       return;
     }
 
-    // 使用任務 ID 作為種子決定抽題清單（全班同卷公平），再逐題洗牌選項次序防偷窺
-    const ordered = seededShuffle(pool, asn.id || asn.title);
+    // 依老師設定：random＝各人隨機抽題防抄襲；fixed＝以任務 ID 為種子鎖定全班同一份題目（選項仍洗牌）
+    const isRandomDraw = asn.drawMode === 'random';
+    const ordered = isRandomDraw ? shuffleArray(pool) : seededShuffle(pool, asn.id || asn.title);
     const limit = asn.questionCount && asn.questionCount > 0 ? Math.min(asn.questionCount, ordered.length) : ordered.length;
-    const picked = ordered.slice(0, limit).map((q) => randomizeSingleQuestion(q, asn.passageId === 'cross' ? q._tag : ''));
+    const picked = ordered.slice(0, limit).map((q) => randomizeSingleQuestion(q, showTagOnPrompt ? q._tag : ''));
+    const timeLimitMin = Math.max(0, Number(asn.timeLimitMin || 0));
 
     launchQuizWithList({
-      passageId: asn.passageId,
+      passageId: asn.passageId || (unitIds.length === 1 && !unitIds[0].includes(':') ? unitIds[0] : 'cross'),
       passageTitle: `📌 ${asn.title}`,
       modeId: asn.modeId || 'assignment',
-      modeTitle: `${asn.passageTitle}・${asn.modeTitle}（老師指派）`,
+      modeTitle: `${asn.passageTitle}・${asn.modeTitle}${timeLimitMin > 0 ? `（⏱️ 限時 ${timeLimitMin} 分鐘）` : ''}（老師指派）`,
       assignmentId: asn.id,
       assignmentTitle: asn.title,
       questions: picked,
+      timeLimitSec: timeLimitMin > 0 ? timeLimitMin * 60 : 0,
       xpMultiplier: 1.15
     });
   }
@@ -4185,9 +4249,12 @@
           ${quiz.timeLimitSec > 0 ? `
             <div class="mt-2">
               ${quiz.summaryStats.timedOut ? `<span class="badge badge-crimson" style="font-size:0.86rem;padding:5px 11px;">⏰ 測驗時限屆滿，系統已自動結算交卷</span> ` : ''}
-              ${quiz.summaryStats.metBonusAcc
-                ? `<span class="badge badge-gold" style="font-size:0.88rem;padding:5px 12px;">🏆 達標觸發 ${quiz.summaryStats.appliedMult}× 時長重賞${quiz.summaryStats.appliedBonusXp > 0 ? ` ＋ ${quiz.summaryStats.appliedBonusXp} XP 完卷大獎` : ''}！</span>`
-                : `<span class="badge badge-muted" style="font-size:0.85rem;padding:5px 11px;">🛡️ 準確率未達 ${quiz.minAccForBonus}% 門檻（本次以 1.0× 基礎分計，達標即可享 ${quiz.xpMultiplier}× 重賞！）</span>`
+              ${quiz.assignmentId
+                ? `<span class="badge badge-indigo" style="font-size:0.86rem;padding:5px 11px;">⏱️ 老師限時測驗（時限 ${Math.round(quiz.timeLimitSec / 60)} 分鐘）</span>`
+                : (quiz.summaryStats.metBonusAcc
+                  ? `<span class="badge badge-gold" style="font-size:0.88rem;padding:5px 12px;">🏆 達標觸發 ${quiz.summaryStats.appliedMult}× 時長重賞${quiz.summaryStats.appliedBonusXp > 0 ? ` ＋ ${quiz.summaryStats.appliedBonusXp} XP 完卷大獎` : ''}！</span>`
+                  : `<span class="badge badge-muted" style="font-size:0.85rem;padding:5px 11px;">🛡️ 準確率未達 ${quiz.minAccForBonus}% 門檻（本次以 1.0× 基礎分計，達標即可享 ${quiz.xpMultiplier}× 重賞！）</span>`
+                )
               }
             </div>
           ` : ''}
@@ -4869,7 +4936,8 @@
   function renderTeacherAssignmentsPaneHtml(students, allRecords) {
     const assignments = QXF.Storage.getAssignments();
     const classSet = getSortedClassesForTeacher(students, allRecords);
-    const activePassages = (QXF.CONFIG.PASSAGES || []).filter((p) => p.active);
+    const examUnits = getSelectableExamUnits();
+    const draftUnits = Array.isArray(state.asnDraftUnits) ? state.asnDraftUnits : [];
     const showCreate = state.asnShowCreateForm || assignments.length === 0;
 
     if ((!state.asnSelectedId || !assignments.some((a) => a.id === state.asnSelectedId)) && assignments.length) {
@@ -4896,7 +4964,7 @@
         <div class="flex-between">
           <div>
             <strong>📋 派發限期測驗與收卷中心（超級管理員及一般老師皆可使用）</strong>
-            <div style="font-size:0.83rem;margin-top:2px;">可設定測試試卷派發給「指定班別」或「個別學生」，設定截止日期與限考次數；同份任務全班抽題一致以保公平，並支援一鍵匯出 Excel/CSV 成績單與複製未交名單！</div>
+            <div style="font-size:0.83rem;margin-top:2px;">可自由複選任意篇章／分首組合（如岳陽樓記＋論仁＋論孝＋登樓），自訂題數、時限與「隨機防抄襲／全班統一試題」，派發予指定班別或個別學生並一鍵匯出成績單！</div>
           </div>
           <button type="button" class="btn ${showCreate ? 'btn-outline' : 'btn-primary'} btn-sm" id="btnToggleCreateAsn">
             ${showCreate && assignments.length > 0 ? '▲ 收起建卷表單' : '➕ 建立並派發新測驗'}
@@ -4959,18 +5027,30 @@
             </div>
           ` : ''}
 
-          <div class="grid-3" style="gap:10px;">
-            <div class="form-group">
-              <label class="form-label" for="asnPassageId">③ 篇章範圍 *</label>
-              <select class="select" id="asnPassageId">
-                ${activePassages.map((p) => `<option value="${escapeHtml(p.id)}">第 ${p.order} 篇・${escapeHtml(p.title)}</option>`).join('')}
-                <option value="cross">🏆 跨篇綜合（涵蓋全部已開放篇章＋跨篇真題）</option>
-              </select>
+          <div class="form-group">
+            <div class="flex-between mb-1">
+              <label class="form-label" style="margin:0;">③ 自由點選測驗篇章／分首組合（可單選或自由複選）* <span class="badge badge-indigo" id="asnUnitCountBadge" style="margin-left:6px;">已選 ${draftUnits.length} 項</span></label>
+              <div class="flex-gap" style="gap:6px;">
+                <button type="button" class="btn btn-outline btn-sm" id="btnAsnSelectAllUnits">☑️ 全選 ${examUnits.length} 篇／首</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnAsnClearUnits">🧹 清空</button>
+              </div>
             </div>
+            <div class="asn-check-wrap">
+              ${examUnits.map((u) => `
+                <label class="asn-chk-chip">
+                  <input type="checkbox" class="asn-unit-chk" value="${escapeHtml(u.unitId)}" ${draftUnits.includes(u.unitId) ? 'checked' : ''} />
+                  <span>${u.icon} ${escapeHtml(u.label)}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="grid-4" style="gap:10px;">
             <div class="form-group">
               <label class="form-label" for="asnModeId">④ 測驗題型模式 *</label>
               <select class="select" id="asnModeId">
                 <option value="objective-mix">🎯 客觀題精準小測（選擇＋填充＋判斷・自動精準計分）</option>
+                <option value="all-mix">🔥 全題型綜合模擬（含詞解・句譯・判斷・填表・短長答）</option>
                 <option value="past-paper">🏛️ 歷屆 DSE 真題特訓（只考歷屆文憑試真題）</option>
                 ${MODE_META.map((m) => `<option value="${escapeHtml(m.id)}">${m.icon} ${escapeHtml(m.title)}</option>`).join('')}
               </select>
@@ -4981,23 +5061,44 @@
                 <option value="5">5 題（快測）</option>
                 <option value="8">8 題</option>
                 <option value="10" selected>10 題（標準小測）</option>
+                <option value="12">12 題</option>
                 <option value="15">15 題</option>
-                <option value="0">全部題目</option>
+                <option value="20">20 題</option>
+                <option value="25">25 題</option>
+                <option value="0">全部題目（所選範圍全出）</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="asnTimeLimitMin">⑥ 測驗時限（倒數自動收卷）</label>
+              <select class="select" id="asnTimeLimitMin">
+                <option value="0" selected>不限時</option>
+                <option value="10">⏱️ 10 分鐘</option>
+                <option value="15">⏱️ 15 分鐘</option>
+                <option value="20">⏱️ 20 分鐘</option>
+                <option value="30">⏱️ 30 分鐘</option>
+                <option value="45">⏱️ 45 分鐘</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="asnDrawMode">⑦ 出題方式（防抄襲／講卷）</label>
+              <select class="select" id="asnDrawMode">
+                <option value="random" selected>🎲 各人隨機抽題（防抄襲）</option>
+                <option value="fixed">🔒 全班統一試題（方便講解）</option>
               </select>
             </div>
           </div>
 
           <div class="grid-4" style="gap:10px;">
             <div class="form-group">
-              <label class="form-label" for="asnStartDate">⑥ 開始日期</label>
+              <label class="form-label" for="asnStartDate">⑧ 開始日期</label>
               <input class="input" id="asnStartDate" type="date" value="${escapeHtml(todayStr)}" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="asnDueDate">⑦ 截止日期 *</label>
+              <label class="form-label" for="asnDueDate">⑨ 截止日期 *</label>
               <input class="input" id="asnDueDate" type="date" value="${escapeHtml(dueStr)}" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="asnMaxAttempts">⑧ 限考次數</label>
+              <label class="form-label" for="asnMaxAttempts">⑩ 限考次數</label>
               <select class="select" id="asnMaxAttempts">
                 <option value="1" selected>限考 1 次（正式小測）</option>
                 <option value="2">最多 2 次</option>
@@ -5006,7 +5107,7 @@
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label" for="asnScoringRule">⑨ 採計分數規則</label>
+              <label class="form-label" for="asnScoringRule">⑪ 採計分數規則</label>
               <select class="select" id="asnScoringRule">
                 <option value="first">採計首次成績</option>
                 <option value="best" selected>採計最高成績</option>
@@ -5055,10 +5156,12 @@
                 <div class="flex-gap" style="gap:6px;">
                   <strong class="text-serif" style="font-size:1.18rem;color:var(--indigo-900);">📑 ${escapeHtml(selectedAsn.title)}</strong>
                   <span class="badge ${selectedAsn.status === 'closed' ? 'badge-muted' : 'badge-jade'}">${selectedAsn.status === 'closed' ? '🔒 已停止收卷' : '🟢 開放收卷中'}</span>
+                  ${selectedAsn.timeLimitMin > 0 ? `<span class="badge badge-gold">⏱️ 限時 ${selectedAsn.timeLimitMin} 分鐘</span>` : ''}
+                  <span class="badge badge-indigo">${selectedAsn.drawMode === 'random' ? '🎲 各人隨機抽題' : '🔒 全班統一試題'}</span>
                   ${selectedAsn.pastOnly ? `<span class="badge-dse-past">🏛️ 歷屆真題</span>` : ''}
                 </div>
                 <div class="text-muted mt-1" style="font-size:0.84rem;">
-                  範圍：${escapeHtml(selectedAsn.passageTitle)} ・ ${escapeHtml(selectedAsn.modeTitle)}${selectedAsn.questionCount ? `（${selectedAsn.questionCount} 題）` : ''} ｜ 對象：${escapeHtml(targetLabel(selectedAsn))} ｜ 期限：${escapeHtml(selectedAsn.startDate || '-')} 至 <strong>${escapeHtml(selectedAsn.dueDate)}</strong> ｜ 發布：${escapeHtml(selectedAsn.createdBy || '老師')}
+                  範圍：${escapeHtml(selectedAsn.passageTitle)} ・ ${escapeHtml(selectedAsn.modeTitle)}（${selectedAsn.questionCount > 0 ? `${selectedAsn.questionCount} 題` : '全部題目'}） ｜ 對象：${escapeHtml(targetLabel(selectedAsn))} ｜ 期限：${escapeHtml(selectedAsn.startDate || '-')} 至 <strong>${escapeHtml(selectedAsn.dueDate)}</strong> ｜ 發布：${escapeHtml(selectedAsn.createdBy || '老師')}
                 </div>
               </div>
               <div class="flex-gap" style="gap:6px;">
@@ -5172,6 +5275,29 @@
         boxes.forEach((b) => { b.checked = !allChecked; });
       };
     }
+    const syncDraftUnits = () => {
+      state.asnDraftUnits = Array.from(root.querySelectorAll('.asn-unit-chk:checked')).map((el) => el.value);
+      const badge = document.getElementById('asnUnitCountBadge');
+      if (badge) badge.textContent = `已選 ${state.asnDraftUnits.length} 項`;
+    };
+    root.querySelectorAll('.asn-unit-chk').forEach((chk) => {
+      chk.onchange = syncDraftUnits;
+    });
+    const selAllUnitsBtn = document.getElementById('btnAsnSelectAllUnits');
+    if (selAllUnitsBtn) {
+      selAllUnitsBtn.onclick = () => {
+        root.querySelectorAll('.asn-unit-chk').forEach((el) => { el.checked = true; });
+        syncDraftUnits();
+      };
+    }
+    const clrUnitsBtn = document.getElementById('btnAsnClearUnits');
+    if (clrUnitsBtn) {
+      clrUnitsBtn.onclick = () => {
+        root.querySelectorAll('.asn-unit-chk').forEach((el) => { el.checked = false; });
+        syncDraftUnits();
+      };
+    }
+
     const createBtn = document.getElementById('btnCreateAssignment');
     if (createBtn) {
       createBtn.onclick = async () => {
@@ -5179,13 +5305,21 @@
         const targetType = document.getElementById('asnTargetType').value;
         const targetClasses = Array.from(root.querySelectorAll('.asn-cls-chk:checked')).map((el) => el.value);
         const targetStudentIds = Array.from(root.querySelectorAll('.asn-stu-chk:checked')).map((el) => el.value);
-        const passageSel = document.getElementById('asnPassageId');
+        const unitIds = Array.from(root.querySelectorAll('.asn-unit-chk:checked')).map((el) => el.value);
+        const allUnits = getSelectableExamUnits();
+        const selectedUnitObjs = unitIds.map((uid) => allUnits.find((u) => u.unitId === uid)).filter(Boolean);
+        const passageId = unitIds.length === 1 && !unitIds[0].includes(':') ? unitIds[0] : 'cross';
+        const passageTitle = selectedUnitObjs.length === allUnits.length
+          ? `全套 12 篇（${allUnits.length} 單元）`
+          : selectedUnitObjs.length <= 4
+            ? selectedUnitObjs.map((u) => u.label).join('＋')
+            : `${selectedUnitObjs.slice(0, 3).map((u) => u.label).join('＋')}…等 ${selectedUnitObjs.length} 項`;
         const modeSel = document.getElementById('asnModeId');
-        const passageId = passageSel.value;
-        const passageTitle = passageSel.options[passageSel.selectedIndex] ? passageSel.options[passageSel.selectedIndex].textContent : passageId;
         const modeId = modeSel.value;
         const modeTitle = modeSel.options[modeSel.selectedIndex] ? modeSel.options[modeSel.selectedIndex].textContent : modeId;
         const questionCount = Number(document.getElementById('asnQCount').value || 0);
+        const timeLimitMin = Number(document.getElementById('asnTimeLimitMin').value || 0);
+        const drawMode = document.getElementById('asnDrawMode').value === 'fixed' ? 'fixed' : 'random';
         const startDate = document.getElementById('asnStartDate').value;
         const dueDate = document.getElementById('asnDueDate').value;
         const maxAttempts = Number(document.getElementById('asnMaxAttempts').value || 0);
@@ -5193,6 +5327,7 @@
         const pastOnly = Boolean(document.getElementById('asnPastOnly').checked);
 
         if (!title) { toast('請輸入測驗試卷名稱！'); document.getElementById('asnTitle').focus(); return; }
+        if (!unitIds.length) { toast('請至少勾選一個測驗篇章或分首！'); return; }
         if (!dueDate) { toast('請選擇截止日期！'); return; }
         if (targetType === 'class' && !targetClasses.length) { toast('請至少勾選一個目標班別！'); return; }
         if (targetType === 'student' && !targetStudentIds.length) { toast('請至少勾選一位目標學生！'); return; }
@@ -5201,8 +5336,9 @@
         createBtn.textContent = '⏳ 正在派發測驗……';
         const res = await QXF.Storage.createAssignment({
           title, targetType, targetClasses, targetStudentIds,
-          passageId, passageTitle, modeId, modeTitle,
-          questionCount, startDate, dueDate, maxAttempts, scoringRule, pastOnly
+          passageId, passageTitle, unitIds, modeId, modeTitle,
+          questionCount, timeLimitMin, drawMode,
+          startDate, dueDate, maxAttempts, scoringRule, pastOnly
         });
         createBtn.disabled = false;
         createBtn.textContent = '🚀 立即派發測驗';
@@ -6783,7 +6919,7 @@
     document.getElementById('modalBackdrop').onclick = (e) => { if (e.target.id === 'modalBackdrop') closeModal(); };
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=36').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=37').then((reg) => {
         try { reg.update(); } catch (e) {}
       }).catch(() => {});
     }
